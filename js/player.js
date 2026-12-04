@@ -1,18 +1,29 @@
 /**
  * player.js
- * Mouse and keyboard input manager + procedural neon CrosshairSprite.
+ * Mouse and keyboard input manager + procedural neon CrosshairSprite (Player).
+ * Features optional mouse-follow smoothing, canvas clamping, fire cooldown,
+ * and recoil + flash animations on shot.
  */
 
 import { Sprite } from './sprite.js';
 
-const RETICLE_SPEED = 440; // px/sec for arrow-key aiming
-const PLAYFIELD_MARGIN = 20;
+export const CONFIG = {
+  RETICLE_SPEED: 440,        // Arrow-key movement speed (px/s)
+  PLAYFIELD_MARGIN: 20,      // Clamp margin inside canvas bounds (px)
+  USE_SMOOTHING: true,       // Slight smoothing when following mouse
+  SMOOTH_FACTOR: 20,         // Exponential follow rate (higher = snappier)
+  FIRE_COOLDOWN: 0.22,       // Minimum seconds between shots
+  FIRE_FLASH_DURATION: 0.16, // Seconds for fire flash & pulse ring
+  RECOIL_OFFSET: 7,          // Crosshair tick expansion / kick on fire (px)
+  RECOIL_RECOVERY: 38,       // Recoil recovery speed (px/s)
+};
 
 export const InputState = {
   mouseX: 480,
   mouseY: 270,
   mouseDown: false,
   mouseJustPressed: false,
+  usingMouse: true,
   keysDown: new Set(),
   keysJustPressed: new Set(),
   _initialized: false,
@@ -32,22 +43,41 @@ export class CrosshairSprite extends Sprite {
       glow: 12,
       ...config,
     });
+    this.cooldownTimer = 0;
     this.fireFlashTimer = 0;
+    this.recoil = 0;
+    this.justFired = false;
     this.lastFireX = this.x;
     this.lastFireY = this.y;
   }
 
   /**
-   * Triggers a brief neon fire-ring animation at the current aim coordinates.
+   * Returns true when fire cooldown has elapsed.
+   * @returns {boolean}
    */
-  triggerFireFlash() {
-    this.fireFlashTimer = 0.18;
-    this.lastFireX = this.x;
-    this.lastFireY = this.y;
+  canFire() {
+    return this.cooldownTimer <= 0;
   }
 
   /**
-   * Draws the procedural neon crosshair and fire pulse ring.
+   * Attempts to fire a shot. Triggers cooldown, recoil, and flash animation.
+   * @returns {boolean} True if shot fired, false if on cooldown
+   */
+  tryFire() {
+    if (!this.canFire()) {
+      return false;
+    }
+    this.cooldownTimer = CONFIG.FIRE_COOLDOWN;
+    this.fireFlashTimer = CONFIG.FIRE_FLASH_DURATION;
+    this.recoil = CONFIG.RECOIL_OFFSET;
+    this.lastFireX = this.x;
+    this.lastFireY = this.y;
+    this.justFired = true;
+    return true;
+  }
+
+  /**
+   * Draws the procedural neon crosshair, recoil kick, cooldown arc, and fire flash.
    * @param {CanvasRenderingContext2D} ctx
    */
   draw(ctx) {
@@ -55,18 +85,32 @@ export class CrosshairSprite extends Sprite {
       return;
     }
 
-    const radius = this.w * 0.44;
+    const baseRadius = this.w * 0.44;
+    const radius = baseRadius + this.recoil * 0.55;
+
     ctx.save();
 
+    // Expanding pulse ring at the exact shot coordinates
     if (this.fireFlashTimer > 0) {
-      const progress = 1 - this.fireFlashTimer / 0.18;
-      const ringRadius = radius + progress * 24;
+      const progress = 1 - this.fireFlashTimer / CONFIG.FIRE_FLASH_DURATION;
+      const ringRadius = baseRadius + progress * 26;
+      const alpha = 1 - progress;
+
       ctx.beginPath();
       ctx.arc(this.lastFireX, this.lastFireY, ringRadius, 0, Math.PI * 2);
-      ctx.strokeStyle = `rgba(255, 43, 214, ${1 - progress})`;
+      ctx.strokeStyle = `rgba(255, 43, 214, ${alpha})`;
       ctx.lineWidth = 2.5;
       ctx.stroke();
+
+      // Brief neon flash core
+      ctx.fillStyle = `rgba(255, 255, 255, ${alpha * 0.85})`;
+      ctx.beginPath();
+      ctx.arc(this.lastFireX, this.lastFireY, 7 * (1 - progress * 0.6), 0, Math.PI * 2);
+      ctx.fill();
     }
+
+    // Subtle recoil kick upward on the reticle visual
+    const drawY = this.y - this.recoil * 0.45;
 
     ctx.shadowColor = this.color;
     ctx.shadowBlur = this.glow;
@@ -75,27 +119,45 @@ export class CrosshairSprite extends Sprite {
 
     // Outer neon ring
     ctx.beginPath();
-    ctx.arc(this.x, this.y, radius, 0, Math.PI * 2);
+    ctx.arc(this.x, drawY, radius, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Crosshair ticks
-    const inner = 5;
-    const outer = radius + 6;
+    // Cooldown indicator arc while recharging
+    if (this.cooldownTimer > 0) {
+      const ratio = 1 - this.cooldownTimer / CONFIG.FIRE_COOLDOWN;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 43, 214, 0.85)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(
+        this.x,
+        drawY,
+        radius + 4,
+        -Math.PI / 2,
+        -Math.PI / 2 + Math.PI * 2 * ratio
+      );
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Crosshair ticks (expand outward with recoil)
+    const inner = 5 + this.recoil * 0.35;
+    const outer = radius + 6 + this.recoil * 0.6;
     ctx.beginPath();
-    ctx.moveTo(this.x - outer, this.y);
-    ctx.lineTo(this.x - inner, this.y);
-    ctx.moveTo(this.x + inner, this.y);
-    ctx.lineTo(this.x + outer, this.y);
-    ctx.moveTo(this.x, this.y - outer);
-    ctx.lineTo(this.x, this.y - inner);
-    ctx.moveTo(this.x, this.y + inner);
-    ctx.lineTo(this.x, this.y + outer);
+    ctx.moveTo(this.x - outer, drawY);
+    ctx.lineTo(this.x - inner, drawY);
+    ctx.moveTo(this.x + inner, drawY);
+    ctx.lineTo(this.x + outer, drawY);
+    ctx.moveTo(this.x, drawY - outer);
+    ctx.lineTo(this.x, drawY - inner);
+    ctx.moveTo(this.x, drawY + inner);
+    ctx.lineTo(this.x, drawY + outer);
     ctx.stroke();
 
     // Center precision dot
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = this.fireFlashTimer > 0 ? '#ff6be6' : '#ffffff';
     ctx.beginPath();
-    ctx.arc(this.x, this.y, 2.2, 0, Math.PI * 2);
+    ctx.arc(this.x, drawY, 2.2, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.restore();
@@ -126,6 +188,18 @@ function getCanvasMousePos(canvas, event) {
 }
 
 /**
+ * Clamps player coordinates inside the playfield margins.
+ * @param {CrosshairSprite} player
+ * @param {number} canvasWidth
+ * @param {number} canvasHeight
+ */
+function clampToCanvas(player, canvasWidth, canvasHeight) {
+  const m = CONFIG.PLAYFIELD_MARGIN;
+  player.x = Math.max(m, Math.min(canvasWidth - m, player.x));
+  player.y = Math.max(m, Math.min(canvasHeight - m, player.y));
+}
+
+/**
  * Binds mouse and keyboard listeners to the canvas and window.
  * @param {HTMLCanvasElement} canvas
  */
@@ -139,8 +213,7 @@ export function initInput(canvas) {
     const pos = getCanvasMousePos(canvas, event);
     InputState.mouseX = pos.x;
     InputState.mouseY = pos.y;
-    PlayerState.x = pos.x;
-    PlayerState.y = pos.y;
+    InputState.usingMouse = true;
   });
 
   canvas.addEventListener('mousedown', (event) => {
@@ -150,8 +223,7 @@ export function initInput(canvas) {
     const pos = getCanvasMousePos(canvas, event);
     InputState.mouseX = pos.x;
     InputState.mouseY = pos.y;
-    PlayerState.x = pos.x;
-    PlayerState.y = pos.y;
+    InputState.usingMouse = true;
 
     if (!InputState.mouseDown) {
       InputState.mouseJustPressed = true;
@@ -228,42 +300,58 @@ export function clearJustPressed() {
 }
 
 /**
- * Updates player aim position (arrow keys) and fire flash timer.
+ * Updates player aim (mouse follow with optional smoothing, or arrow keys),
+ * clamps to canvas, updates cooldown/recoil/flash timers, and handles firing.
  * @param {number} dt - Delta time in seconds
  * @param {number} canvasWidth
  * @param {number} canvasHeight
+ * @returns {boolean} True if a shot was fired this frame
  */
 export function updatePlayer(dt, canvasWidth, canvasHeight) {
+  PlayerState.justFired = false;
+
+  // Update timers
+  if (PlayerState.cooldownTimer > 0) {
+    PlayerState.cooldownTimer = Math.max(0, PlayerState.cooldownTimer - dt);
+  }
+  if (PlayerState.fireFlashTimer > 0) {
+    PlayerState.fireFlashTimer = Math.max(0, PlayerState.fireFlashTimer - dt);
+  }
+  if (PlayerState.recoil > 0) {
+    PlayerState.recoil = Math.max(0, PlayerState.recoil - CONFIG.RECOIL_RECOVERY * dt);
+  }
+
+  // Keyboard arrow movement overrides mouse until mouse moves again
   let moveX = 0;
   let moveY = 0;
-
   if (isKeyDown('ArrowLeft')) moveX -= 1;
   if (isKeyDown('ArrowRight')) moveX += 1;
   if (isKeyDown('ArrowUp')) moveY -= 1;
   if (isKeyDown('ArrowDown')) moveY += 1;
 
   if (moveX !== 0 || moveY !== 0) {
+    InputState.usingMouse = false;
     const length = Math.hypot(moveX, moveY);
-    PlayerState.x += (moveX / length) * RETICLE_SPEED * dt;
-    PlayerState.y += (moveY / length) * RETICLE_SPEED * dt;
-
-    PlayerState.x = Math.max(
-      PLAYFIELD_MARGIN,
-      Math.min(canvasWidth - PLAYFIELD_MARGIN, PlayerState.x)
-    );
-    PlayerState.y = Math.max(
-      PLAYFIELD_MARGIN,
-      Math.min(canvasHeight - PLAYFIELD_MARGIN, PlayerState.y)
-    );
+    PlayerState.x += (moveX / length) * CONFIG.RETICLE_SPEED * dt;
+    PlayerState.y += (moveY / length) * CONFIG.RETICLE_SPEED * dt;
+  } else if (InputState.usingMouse) {
+    if (CONFIG.USE_SMOOTHING) {
+      const alpha = 1 - Math.exp(-CONFIG.SMOOTH_FACTOR * dt);
+      PlayerState.x += (InputState.mouseX - PlayerState.x) * alpha;
+      PlayerState.y += (InputState.mouseY - PlayerState.y) * alpha;
+    } else {
+      PlayerState.x = InputState.mouseX;
+      PlayerState.y = InputState.mouseY;
+    }
   }
+
+  clampToCanvas(PlayerState, canvasWidth, canvasHeight);
 
   if (wasFirePressed()) {
-    PlayerState.triggerFireFlash();
+    return PlayerState.tryFire();
   }
 
-  if (PlayerState.fireFlashTimer > 0) {
-    PlayerState.fireFlashTimer = Math.max(0, PlayerState.fireFlashTimer - dt);
-  }
+  return false;
 }
 
 /**
