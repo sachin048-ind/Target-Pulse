@@ -264,18 +264,20 @@ export function drawDebugFPS(ctx, state) {
  * @param {number} width
  * @param {number} height
  */
-export function drawPauseOverlay(ctx, width, height) {
+export function drawPauseOverlay(ctx, width, height, transition = 1) {
+  const ease = 1 - Math.pow(1 - Math.max(0, Math.min(1, transition)), 3);
   ctx.save();
-  ctx.fillStyle = 'rgba(4, 6, 16, 0.55)';
+  ctx.globalAlpha = ease;
+  ctx.fillStyle = 'rgba(4, 6, 16, 0.58)';
   ctx.fillRect(0, 0, width, height);
 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.font = 'bold 34px "Segoe UI", system-ui, sans-serif';
-  ctx.shadowColor = '#ff2bd6';
-  ctx.shadowBlur = 16;
+  ctx.shadowColor = '#00f5ff';
+  ctx.shadowBlur = 18;
   ctx.fillStyle = '#ffffff';
-  ctx.fillText('PAUSED', width / 2, height - 88);
+  ctx.fillText('PAUSED', width / 2, height - 88 + (1 - ease) * 10);
   ctx.restore();
 }
 
@@ -557,14 +559,18 @@ export function drawScoreBreakdown(
   subtitle = '',
   currentState = 'WIN',
   mouseX = -1,
-  mouseY = -1
+  mouseY = -1,
+  transition = 1
 ) {
+  const ease = 1 - Math.pow(1 - Math.max(0, Math.min(1, transition)), 3);
+  const slideY = (1 - ease) * 16;
   const panelW = 390;
   const panelH = 304;
   const panelX = (width - panelW) / 2;
-  const panelY = (height - panelH) / 2 + 10;
+  const panelY = (height - panelH) / 2 + 10 + slideY;
 
   ctx.save();
+  ctx.globalAlpha = ease;
 
   ctx.fillStyle = 'rgba(4, 7, 18, 0.72)';
   ctx.fillRect(0, 0, width, height);
@@ -842,12 +848,22 @@ export function getMenuButtons(width, height) {
  * @param {number} mouseX
  * @param {number} mouseY
  */
-export function drawMenuScreen(ctx, width, height, elapsedTime, mouseX, mouseY) {
+export function drawMenuScreen(
+  ctx,
+  width,
+  height,
+  elapsedTime,
+  mouseX,
+  mouseY,
+  transition = 1
+) {
+  const ease = 1 - Math.pow(1 - Math.max(0, Math.min(1, transition)), 3);
   const cx = width / 2;
-  const cy = height / 2 - 20;
+  const cy = height / 2 - 20 + (1 - ease) * 12;
   const pulse = 0.5 + 0.5 * Math.sin(elapsedTime * 3);
 
   ctx.save();
+  ctx.globalAlpha = ease;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
@@ -948,13 +964,22 @@ export function getInstructionsButtons(width, height) {
  * @param {number} mouseX
  * @param {number} mouseY
  */
-export function drawInstructionsScreen(ctx, width, height, mouseX, mouseY) {
+export function drawInstructionsScreen(
+  ctx,
+  width,
+  height,
+  mouseX,
+  mouseY,
+  transition = 1
+) {
+  const ease = 1 - Math.pow(1 - Math.max(0, Math.min(1, transition)), 3);
   const panelW = 660;
   const panelH = 386;
   const panelX = (width - panelW) / 2;
-  const panelY = 44;
+  const panelY = 44 + (1 - ease) * 14;
 
   ctx.save();
+  ctx.globalAlpha = ease;
   ctx.fillStyle = 'rgba(6, 11, 26, 0.92)';
   ctx.strokeStyle = '#00f5ff';
   ctx.lineWidth = 2;

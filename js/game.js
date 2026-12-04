@@ -109,6 +109,7 @@ export const GameState = {
   targets: [],
   switches: [],
   pulseTickTimer: 0,
+  uiTransition: 1,
   elapsedTime: 0,
   lastDt: 0,
   fps: 0,
@@ -146,6 +147,7 @@ export function setState(nextState) {
   }
 
   GameState.currentState = nextState;
+  GameState.uiTransition = 0;
   return GameState.currentState;
 }
 
@@ -661,6 +663,10 @@ function updatePlaying(dt) {
 export function update(dt) {
   handleGlobalActions();
 
+  if (GameState.uiTransition < 1) {
+    GameState.uiTransition = Math.min(1, GameState.uiTransition + dt * 4.2);
+  }
+
   if (GameState.paused || GameState.currentState === STATES.PAUSED) {
     return;
   }
@@ -790,7 +796,7 @@ export function update(dt) {
 }
 
 /**
- * Draws the dark neon arcade background grid and subtle vignette.
+ * Draws the dark neon arcade background with dual-layer parallax grid and bloom frame.
  * @param {CanvasRenderingContext2D} ctx
  * @param {number} width
  * @param {number} height
@@ -804,32 +810,83 @@ function drawArcadeBackground(ctx, width, height) {
     height * 0.5,
     width * 0.72
   );
-  bgGradient.addColorStop(0, '#101833');
+  bgGradient.addColorStop(0, '#121b3a');
   bgGradient.addColorStop(0.55, '#090d1f');
-  bgGradient.addColorStop(1, '#050711');
+  bgGradient.addColorStop(1, '#04060e');
 
   ctx.fillStyle = bgGradient;
   ctx.fillRect(0, 0, width, height);
 
-  const gridSize = 40;
-  ctx.save();
-  ctx.strokeStyle = 'rgba(0, 245, 255, 0.07)';
-  ctx.lineWidth = 1;
+  // Subtle parallax offset driven by crosshair position
+  const normX = (PlayerState.x - width / 2) / (width / 2);
+  const normY = (PlayerState.y - height / 2) / (height / 2);
 
+  ctx.save();
+
+  // Far parallax grid layer
+  const farSize = 64;
+  const farOffX = ((-normX * 10) % farSize + farSize) % farSize;
+  const farOffY = ((-normY * 10) % farSize + farSize) % farSize;
+  ctx.strokeStyle = 'rgba(168, 85, 247, 0.06)';
+  ctx.lineWidth = 1;
   ctx.beginPath();
-  for (let x = gridSize; x < width; x += gridSize) {
+  for (let x = farOffX; x < width; x += farSize) {
     ctx.moveTo(x + 0.5, 0);
     ctx.lineTo(x + 0.5, height);
   }
-  for (let y = gridSize; y < height; y += gridSize) {
+  for (let y = farOffY; y < height; y += farSize) {
     ctx.moveTo(0, y + 0.5);
     ctx.lineTo(width, y + 0.5);
   }
   ctx.stroke();
 
-  ctx.strokeStyle = 'rgba(255, 43, 214, 0.25)';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(14, 14, width - 28, height - 28);
+  // Near parallax grid layer
+  const nearSize = 40;
+  const nearOffX = ((-normX * 22) % nearSize + nearSize) % nearSize;
+  const nearOffY = ((-normY * 22) % nearSize + nearSize) % nearSize;
+  ctx.strokeStyle = 'rgba(0, 245, 255, 0.08)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let x = nearOffX; x < width; x += nearSize) {
+    ctx.moveTo(x + 0.5, 0);
+    ctx.lineTo(x + 0.5, height);
+  }
+  for (let y = nearOffY; y < height; y += nearSize) {
+    ctx.moveTo(0, y + 0.5);
+    ctx.lineTo(width, y + 0.5);
+  }
+  ctx.stroke();
+
+  // Glowing inner neon cabinet frame
+  ctx.shadowColor = '#00f5ff';
+  ctx.shadowBlur = 12;
+  ctx.strokeStyle = 'rgba(0, 245, 255, 0.24)';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(12, 12, width - 24, height - 24);
+  ctx.restore();
+}
+
+/**
+ * Draws a subtle dark vignette around the canvas edges for arcade depth.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} width
+ * @param {number} height
+ */
+function drawVignette(ctx, width, height) {
+  const vignette = ctx.createRadialGradient(
+    width * 0.5,
+    height * 0.5,
+    height * 0.35,
+    width * 0.5,
+    height * 0.5,
+    width * 0.68
+  );
+  vignette.addColorStop(0, 'rgba(0, 0, 0, 0)');
+  vignette.addColorStop(1, 'rgba(2, 3, 10, 0.68)');
+
+  ctx.save();
+  ctx.fillStyle = vignette;
+  ctx.fillRect(0, 0, width, height);
   ctx.restore();
 }
 
@@ -888,9 +945,24 @@ export function render(ctx) {
   drawArcadeBackground(ctx, width, height);
 
   if (GameState.currentState === STATES.MENU) {
-    drawMenuScreen(ctx, width, height, GameState.elapsedTime, PlayerState.x, PlayerState.y);
+    drawMenuScreen(
+      ctx,
+      width,
+      height,
+      GameState.elapsedTime,
+      PlayerState.x,
+      PlayerState.y,
+      GameState.uiTransition
+    );
   } else if (GameState.currentState === STATES.TUTORIAL) {
-    drawInstructionsScreen(ctx, width, height, PlayerState.x, PlayerState.y);
+    drawInstructionsScreen(
+      ctx,
+      width,
+      height,
+      PlayerState.x,
+      PlayerState.y,
+      GameState.uiTransition
+    );
   }
 
   for (const sw of GameState.switches) {
@@ -920,6 +992,7 @@ export function render(ctx) {
 
   ctx.restore();
 
+  drawVignette(ctx, width, height);
   Feedback.drawScreenFlash(ctx, width, height);
 
   if (
@@ -969,12 +1042,13 @@ export function render(ctx) {
       subtitle,
       GameState.currentState,
       PlayerState.x,
-      PlayerState.y
+      PlayerState.y,
+      GameState.uiTransition
     );
   }
 
   if (GameState.currentState === STATES.PAUSED) {
-    drawPauseOverlay(ctx, width, height);
+    drawPauseOverlay(ctx, width, height, GameState.uiTransition);
   }
 
   // Keep crosshair visible on top of overlays/menus so buttons are easy to click
