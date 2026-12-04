@@ -415,6 +415,59 @@ export function drawInGameRestartButton(ctx, width, height, mouseX, mouseY) {
 }
 
 /**
+ * Returns the bounding box of the bottom-left Mute toggle button.
+ * @param {number} height
+ * @returns {{ id: string, x: number, y: number, w: number, h: number, left: number, right: number, top: number, bottom: number }}
+ */
+export function getMuteButton(height) {
+  const w = 104;
+  const h = 30;
+  const x = 18;
+  const y = height - h - 14;
+  return {
+    id: 'mute',
+    x,
+    y,
+    w,
+    h,
+    left: x,
+    right: x + w,
+    top: y,
+    bottom: y + h,
+  };
+}
+
+/**
+ * Draws the clickable Mute / Audio toggle button.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} height
+ * @param {boolean} muted
+ * @param {number} mouseX
+ * @param {number} mouseY
+ */
+export function drawMuteButton(ctx, height, muted, mouseX, mouseY) {
+  const btn = getMuteButton(height);
+  const hovered = pointInAABB(mouseX, mouseY, btn);
+  const color = muted ? '#ffaa00' : '#00f5ff';
+
+  ctx.save();
+  ctx.fillStyle = hovered ? `${color}33` : 'rgba(6, 10, 24, 0.84)';
+  ctx.strokeStyle = hovered ? color : `${color}88`;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.roundRect(btn.x, btn.y, btn.w, btn.h, 6);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 11px "Consolas", "Courier New", monospace';
+  ctx.fillStyle = hovered ? '#ffffff' : color;
+  ctx.fillText(muted ? 'MUTED [M]' : 'AUDIO [M]', btn.x + btn.w / 2, btn.y + btn.h / 2);
+  ctx.restore();
+}
+
+/**
  * Returns clickable button definitions for LEVEL_COMPLETE, WIN, and LOSE screens.
  * @param {number} width
  * @param {number} height

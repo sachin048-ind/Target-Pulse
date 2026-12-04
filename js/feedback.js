@@ -15,8 +15,9 @@ const FEEDBACK_PROFILES = {
     color: '#00ff9d',
     particles: 18,
     flashAlpha: 0.15,
-    shakeIntensity: 0,
-    shakeDuration: 0,
+    shakeIntensity: 3.5,
+    shakeDuration: 0.1,
+    hitStop: 0.045,
   },
   [HIT_RESULTS.GOOD]: {
     label: 'GOOD!',
@@ -57,6 +58,7 @@ const FEEDBACK_PROFILES = {
     flashAlpha: 0.24,
     shakeIntensity: 10,
     shakeDuration: 0.25,
+    hitStop: 0.04,
   },
 };
 
@@ -68,6 +70,7 @@ export const Feedback = {
   shakeTimer: 0,
   shakeDuration: 0,
   shakeIntensity: 0,
+  hitStopTimer: 0,
 
   /**
    * Clears all active feedback effects.
@@ -79,6 +82,7 @@ export const Feedback = {
     this.shakeTimer = 0;
     this.shakeDuration = 0;
     this.shakeIntensity = 0;
+    this.hitStopTimer = 0;
   },
 
   /**
@@ -176,6 +180,17 @@ export const Feedback = {
   },
 
   /**
+   * Triggers a brief hit-stop freeze for tactile impact.
+   * @param {number} duration - Seconds
+   */
+  triggerHitStop(duration) {
+    if (duration <= 0) {
+      return;
+    }
+    this.hitStopTimer = Math.max(this.hitStopTimer, duration);
+  },
+
+  /**
    * Triggers full feedback (popup, burst, flash, shake, and target color/state)
    * for a tryHit() result.
    * @param {'PERFECT'|'GOOD'|'EARLY'|'LATE'|'MISS'} result
@@ -190,6 +205,9 @@ export const Feedback = {
     this.spawnPopup(profile.label, x, y, profile.color);
     this.triggerFlash(profile.color, profile.flashAlpha);
     this.triggerShake(profile.shakeIntensity, profile.shakeDuration);
+    if (profile.hitStop) {
+      this.triggerHitStop(profile.hitStop);
+    }
 
     if (target) {
       target.color = profile.color;

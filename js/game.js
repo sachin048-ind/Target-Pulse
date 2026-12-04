@@ -19,8 +19,11 @@ import {
   getEndScreenButtons,
   getInGameRestartButton,
   drawInGameRestartButton,
+  getMuteButton,
+  drawMuteButton,
 } from './ui.js';
 import { Feedback } from './feedback.js';
+import { AudioFX } from './audio.js';
 import { HIT_RESULTS, TARGET_STATES, TargetSpawner, tryHit } from './target.js';
 import { pointInCircle, pointInAABB } from './sprite.js';
 import { createSwitch } from './switches.js';
@@ -105,6 +108,7 @@ export const GameState = {
   debugMode: false,
   targets: [],
   switches: [],
+  pulseTickTimer: 0,
   elapsedTime: 0,
   lastDt: 0,
   fps: 0,
@@ -194,6 +198,7 @@ export function loadLevel(n, { resetScore = n === 1 } = {}) {
   GameState.tutorialStep = 0;
   GameState.guidedTarget = null;
   GameState.loseReason = '';
+  GameState.pulseTickTimer = 0;
   GameState.elapsedTime = 0;
   GameState.paused = false;
   PlayerState.cooldownTimer = 0;
@@ -309,6 +314,7 @@ export function applyShotResult(result, x, y, target = null) {
       Feedback.spawnPopup('BONUS!', x, y - 16, '#ffd700');
     }
     Feedback.spawnScorePopup(points, x, y, multiplier, popupColor);
+    AudioFX.playHit(result === HIT_RESULTS.PERFECT);
     return points;
   }
 
@@ -318,12 +324,14 @@ export function applyShotResult(result, x, y, target = null) {
     GameState.misses += 1;
     GameState.score = Math.max(0, GameState.score - SCORE_CONFIG.DECOY_PENALTY);
     Feedback.spawnPopup(`-${SCORE_CONFIG.DECOY_PENALTY}`, x, y + 12, '#ff3b5c');
+    AudioFX.playMiss();
     return -SCORE_CONFIG.DECOY_PENALTY;
   }
 
   // Miss / bad timing resets combo
   GameState.combo = 0;
   GameState.misses += 1;
+  AudioFX.playMiss();
   return 0;
 }
 
@@ -418,6 +426,9 @@ function handleGlobalActions() {
   if (wasKeyPressed('KeyH')) {
     toggleDebugMode();
   }
+  if (wasKeyPressed('KeyM')) {
+    AudioFX.toggleMute();
+  }
 }
 
 /**
@@ -471,6 +482,7 @@ function handlePlayerShot() {
       const outcome = sw.activate(GameState.targets);
       Feedback.spawnBurst(sw.x, sw.y, outcome.color, 12);
       Feedback.spawnPopup(outcome.message, sw.x, sw.y, outcome.color);
+      AudioFX.playSwitch();
       return;
     }
   }
@@ -510,6 +522,39 @@ function handlePlayerShot() {
 }
 
 /**
+ * Emits a rhythmic pulse tick for the closest active non-decoy target,
+ * rising in pitch as its pulse approaches the valid green zone.
+ * @param {number} dt
+ */
+function updatePulseAudio(dt) {
+  GameState.pulseTickTimer -= dt;
+  if (GameState.pulseTickTimer > 0) {
+    return;
+  }
+
+  const candidates = GameState.targets.filter(
+    (t) => t.isAlive() && !t.isDecoy && !t.locked
+  );
+  if (candidates.length === 0) {
+    return;
+  }
+
+  const focus = candidates.reduce((best, cur) => {
+    const dBest = Math.hypot(best.x - PlayerState.x, best.y - PlayerState.y);
+    const dCur = Math.hypot(cur.x - PlayerState.x, cur.y - PlayerState.y);
+    return dCur < dBest ? cur : best;
+  });
+
+  const { pulse } = focus;
+  const zoneCenter = (pulse.zoneMin + pulse.zoneMax) / 2;
+  const dist = Math.abs(pulse.phase - zoneCenter);
+  const closeness = Math.max(0, 1 - dist / 0.5);
+
+  AudioFX.playPulseTick(closeness, pulse.isInZone());
+  GameState.pulseTickTimer = 0.28;
+}
+
+/**
  * Updates active gameplay: timer, spawner, targets, shots, and win/lose checks.
  * @param {number} dt
  */
@@ -523,8 +568,14 @@ function updatePlaying(dt) {
   });
 
   updateGuidedTutorial();
+  updatePulseAudio(dt);
 
   if (PlayerState.justFired) {
+    const muteBtn = getMuteButton(GameState.height);
+    if (pointInAABB(PlayerState.x, PlayerState.y, muteBtn)) {
+      AudioFX.toggleMute();
+      return;
+    }
     const restartBtn = getInGameRestartButton(GameState.width, GameState.height);
     if (pointInAABB(PlayerState.x, PlayerState.y, restartBtn)) {
       restartCurrentLevel();
@@ -550,6 +601,7 @@ function updatePlaying(dt) {
     ) {
       GameState.combo = 0;
       GameState.misses += 1;
+      AudioFX.playMiss();
     }
 
     if (target.done) {
@@ -557,9 +609,21 @@ function updatePlaying(dt) {
     }
   }
 
+  // Low-resource audio warning
+  const lowAmmo =
+    Number.isFinite(GameState.shotsLeft) &&
+    GameState.shotsLeft > 0 &&
+    GameState.shotsLeft <= Math.max(3, Math.ceil(GameState.maxShots * 0.25));
+  const lowMisses = GameState.maxMisses - GameState.misses === 1;
+  const lowTime = GameState.timer > 0 && GameState.timer <= 5;
+  if (lowAmmo || lowMisses || lowTime) {
+    AudioFX.playLowWarning();
+  }
+
   // Win / Level Complete check
   if (GameState.targetsHit >= GameState.targetGoal) {
     awardTimeBonus();
+    AudioFX.playWin();
     if (GameState.level < TOTAL_LEVELS) {
       setState(STATES.LEVEL_COMPLETE);
     } else {
@@ -576,12 +640,15 @@ function updatePlaying(dt) {
 
   if (outOfAmmo) {
     GameState.loseReason = 'OUT OF AMMO!';
+    AudioFX.playLose();
     setState(STATES.LOSE);
   } else if (GameState.misses >= GameState.maxMisses) {
     GameState.loseReason = 'MISS LIMIT REACHED!';
+    AudioFX.playLose();
     setState(STATES.LOSE);
   } else if (GameState.timer <= 0) {
     GameState.loseReason = 'TIME EXPIRED!';
+    AudioFX.playLose();
     setState(STATES.LOSE);
   }
 }
@@ -601,6 +668,15 @@ export function update(dt) {
   GameState.elapsedTime += dt;
   updatePlayer(dt, GameState.width, GameState.height);
   Feedback.update(dt);
+
+  if (wasFirePressed()) {
+    AudioFX.unlock();
+  }
+
+  if (Feedback.hitStopTimer > 0) {
+    Feedback.hitStopTimer = Math.max(0, Feedback.hitStopTimer - dt);
+    return;
+  }
 
   if (GameState.currentState === STATES.MENU) {
     if (wasKeyPressed('KeyI')) {
@@ -857,6 +933,7 @@ export function render(ctx) {
 
   if (GameState.currentState === STATES.PLAYING) {
     drawInGameRestartButton(ctx, width, height, PlayerState.x, PlayerState.y);
+    drawMuteButton(ctx, height, AudioFX.muted, PlayerState.x, PlayerState.y);
   }
 
   if (
