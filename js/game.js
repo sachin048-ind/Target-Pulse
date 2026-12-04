@@ -12,7 +12,9 @@ import {
   drawScoreBreakdown,
 } from './ui.js';
 import { Feedback } from './feedback.js';
-import { HIT_RESULTS } from './target.js';
+import { HIT_RESULTS, TargetSpawner } from './target.js';
+import { createSwitch } from './switches.js';
+import { getLevelConfig, TOTAL_LEVELS } from './levels.js';
 import {
   initInput,
   wasKeyPressed,
@@ -92,6 +94,8 @@ export const GameState = {
   _rafId: null,
 };
 
+export const spawner = new TargetSpawner();
+
 /**
  * Transitions GameState to a new valid state.
  * Preserves previousState when entering PAUSED so resuming restores it.
@@ -122,27 +126,58 @@ export function setState(nextState) {
 }
 
 /**
- * Resets run metrics and unpauses the game.
+ * Loads level `n` from levels.js, resetting entities, spawner, switches,
+ * timer, shot/miss limits, and target goal.
+ * @param {number} n - 1-based level number
+ * @param {{ resetScore?: boolean }} [options]
  */
-export function restartGame() {
-  GameState.score = 0;
-  GameState.hitScore = 0;
-  GameState.timeBonus = 0;
-  GameState.timer = 45;
-  GameState.level = 1;
-  GameState.shotsLeft = Infinity;
-  GameState.maxShots = 0;
+export function loadLevel(n, { resetScore = n === 1 } = {}) {
+  const config = getLevelConfig(n) || getLevelConfig(1);
+  if (!config) {
+    throw new Error(`Unable to load level ${n}`);
+  }
+
+  GameState.level = config.id;
+  GameState.levelName = config.name;
+  GameState.guided = Boolean(config.guided);
+  GameState.timer = config.timer;
+  GameState.targetGoal = config.targetGoal;
+  GameState.maxShots = config.maxShots;
+  GameState.shotsLeft = config.maxShots > 0 ? config.maxShots : Infinity;
+  GameState.maxMisses = config.maxMisses;
+  GameState.zoneMin = config.zoneMin;
+  GameState.zoneMax = config.zoneMax;
+
+  if (resetScore) {
+    GameState.score = 0;
+    GameState.hitScore = 0;
+    GameState.timeBonus = 0;
+    GameState.perfectHits = 0;
+    GameState.goodHits = 0;
+    GameState.maxCombo = 0;
+  }
+
   GameState.misses = 0;
   GameState.combo = 0;
-  GameState.maxCombo = 0;
   GameState.targetsHit = 0;
-  GameState.perfectHits = 0;
-  GameState.goodHits = 0;
   GameState.targets = [];
-  GameState.switches = [];
+  GameState.switches = config.switches.map((sw) => createSwitch(sw));
   GameState.elapsedTime = 0;
   GameState.paused = false;
   Feedback.reset();
+
+  spawner.reset({
+    ...config.spawner,
+    zoneMin: config.zoneMin,
+    zoneMax: config.zoneMax,
+  });
+}
+
+/**
+ * Resets run metrics, reloads Level 1, and unpauses the game.
+ */
+export function restartGame() {
+  loadLevel(1, { resetScore: true });
 
   if (GameState.currentState === STATES.PAUSED) {
     setState(GameState.previousState || STATES.MENU);

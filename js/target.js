@@ -495,6 +495,8 @@ export class TargetSpawner {
     this.pulseLoopMode = config.pulseLoopMode ?? PULSE_LOOP_MODES.PING_PONG;
     this.targetRadius = config.targetRadius ?? 28;
     this.targetLifetime = config.targetLifetime ?? 4.5;
+    this.zoneMin = config.zoneMin ?? 0.38;
+    this.zoneMax = config.zoneMax ?? 0.62;
     this.scriptedQueue = Array.isArray(config.scripted)
       ? config.scripted.map((item) => ({ ...item }))
       : [];
@@ -583,8 +585,8 @@ export class TargetSpawner {
         speed,
         phase: scriptedItem?.phase ?? 0,
         loopMode: scriptedItem?.loopMode ?? this.pulseLoopMode,
-        zoneMin: scriptedItem?.zoneMin ?? 0.38,
-        zoneMax: scriptedItem?.zoneMax ?? 0.62,
+        zoneMin: scriptedItem?.zoneMin ?? this.zoneMin,
+        zoneMax: scriptedItem?.zoneMax ?? this.zoneMax,
       },
     });
 
