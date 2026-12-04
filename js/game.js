@@ -9,8 +9,10 @@ import {
   drawDebugFPS,
   drawDebugHitboxes,
   drawPauseOverlay,
+  drawScoreBreakdown,
 } from './ui.js';
 import { Feedback } from './feedback.js';
+import { HIT_RESULTS } from './target.js';
 import {
   initInput,
   wasKeyPressed,
@@ -22,6 +24,14 @@ import {
 
 const MAX_DT_SECONDS = 0.1;
 const FPS_SAMPLE_INTERVAL = 0.25;
+
+export const SCORE_CONFIG = {
+  PERFECT_POINTS: 200,
+  GOOD_POINTS: 100,
+  COMBO_STEP: 0.5,
+  MAX_MULTIPLIER: 5,
+  TIME_BONUS_PER_SECOND: 25,
+};
 
 /**
  * Valid game states for Target Pulse.
@@ -52,6 +62,8 @@ export const GameState = {
 
   // Core gameplay metrics
   score: 0,
+  hitScore: 0,
+  timeBonus: 0,
   timer: 45,
   level: 1,
   shotsLeft: Infinity,
@@ -59,7 +71,10 @@ export const GameState = {
   misses: 0,
   maxMisses: 5,
   combo: 0,
+  maxCombo: 0,
   targetsHit: 0,
+  perfectHits: 0,
+  goodHits: 0,
   targetGoal: 8,
 
   // Loop & debug flags
@@ -111,12 +126,18 @@ export function setState(nextState) {
  */
 export function restartGame() {
   GameState.score = 0;
-  GameState.timer = 0;
+  GameState.hitScore = 0;
+  GameState.timeBonus = 0;
+  GameState.timer = 45;
   GameState.level = 1;
-  GameState.shotsLeft = 0;
+  GameState.shotsLeft = Infinity;
+  GameState.maxShots = 0;
   GameState.misses = 0;
   GameState.combo = 0;
+  GameState.maxCombo = 0;
   GameState.targetsHit = 0;
+  GameState.perfectHits = 0;
+  GameState.goodHits = 0;
   GameState.targets = [];
   GameState.switches = [];
   GameState.elapsedTime = 0;
@@ -126,6 +147,94 @@ export function restartGame() {
   if (GameState.currentState === STATES.PAUSED) {
     setState(GameState.previousState || STATES.MENU);
   }
+}
+
+/**
+ * Computes the combo multiplier for a given streak count.
+ * @param {number} combo
+ * @returns {number}
+ */
+export function getComboMultiplier(combo) {
+  if (combo <= 1) {
+    return 1;
+  }
+  return Math.min(
+    SCORE_CONFIG.MAX_MULTIPLIER,
+    1 + (combo - 1) * SCORE_CONFIG.COMBO_STEP
+  );
+}
+
+/**
+ * Applies a shot evaluation result to GameState (points, combo, misses)
+ * and spawns accuracy + floating score feedback.
+ * @param {'PERFECT'|'GOOD'|'EARLY'|'LATE'|'MISS'} result
+ * @param {number} x
+ * @param {number} y
+ * @param {import('./target.js').Target|null} [target=null]
+ * @returns {number} Points awarded for this shot
+ */
+export function applyShotResult(result, x, y, target = null) {
+  Feedback.triggerResult(result, x, y, target);
+
+  if (result === HIT_RESULTS.PERFECT || result === HIT_RESULTS.GOOD) {
+    GameState.combo += 1;
+    GameState.maxCombo = Math.max(GameState.maxCombo, GameState.combo);
+    GameState.targetsHit += 1;
+
+    if (result === HIT_RESULTS.PERFECT) {
+      GameState.perfectHits += 1;
+    } else {
+      GameState.goodHits += 1;
+    }
+
+    const basePoints =
+      result === HIT_RESULTS.PERFECT
+        ? SCORE_CONFIG.PERFECT_POINTS
+        : SCORE_CONFIG.GOOD_POINTS;
+    const multiplier = getComboMultiplier(GameState.combo);
+    const points = Math.round(basePoints * multiplier);
+
+    GameState.hitScore += points;
+    GameState.score += points;
+
+    const popupColor =
+      result === HIT_RESULTS.PERFECT ? '#00ff9d' : '#00f5ff';
+    Feedback.spawnScorePopup(points, x, y, multiplier, popupColor);
+    return points;
+  }
+
+  // Miss / bad timing resets combo
+  GameState.combo = 0;
+  GameState.misses += 1;
+  return 0;
+}
+
+/**
+ * Awards time bonus points based on remaining countdown seconds.
+ * @returns {number} Time bonus awarded
+ */
+export function awardTimeBonus() {
+  const remainingSeconds = Math.max(0, Math.ceil(GameState.timer));
+  const bonus = remainingSeconds * SCORE_CONFIG.TIME_BONUS_PER_SECOND;
+  GameState.timeBonus += bonus;
+  GameState.score += bonus;
+  return bonus;
+}
+
+/**
+ * Returns a snapshot of the run's score breakdown.
+ * @returns {{ perfectHits: number, goodHits: number, misses: number, maxCombo: number, hitScore: number, timeBonus: number, totalScore: number }}
+ */
+export function getScoreBreakdown() {
+  return {
+    perfectHits: GameState.perfectHits,
+    goodHits: GameState.goodHits,
+    misses: GameState.misses,
+    maxCombo: GameState.maxCombo,
+    hitScore: GameState.hitScore,
+    timeBonus: GameState.timeBonus,
+    totalScore: GameState.score,
+  };
 }
 
 /**
@@ -343,6 +452,26 @@ export function render(ctx) {
     GameState.currentState === STATES.LEVEL_COMPLETE
   ) {
     drawHUD(ctx, GameState);
+  }
+
+  if (
+    GameState.currentState === STATES.LEVEL_COMPLETE ||
+    GameState.currentState === STATES.WIN ||
+    GameState.currentState === STATES.LOSE
+  ) {
+    const title =
+      GameState.currentState === STATES.WIN
+        ? 'VICTORY!'
+        : GameState.currentState === STATES.LOSE
+          ? 'GAME OVER'
+          : `LEVEL ${GameState.level} COMPLETE`;
+    const accent =
+      GameState.currentState === STATES.WIN
+        ? '#00ff9d'
+        : GameState.currentState === STATES.LOSE
+          ? '#ff3b5c'
+          : '#00f5ff';
+    drawScoreBreakdown(ctx, width, height, getScoreBreakdown(), title, accent);
   }
 
   if (GameState.currentState === STATES.PAUSED) {

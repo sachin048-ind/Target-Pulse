@@ -114,6 +114,29 @@ export const Feedback = {
       color,
       life: 0.75,
       maxLife: 0.75,
+      fontSize: 20,
+    });
+  },
+
+  /**
+   * Spawns a floating score delta popup (e.g. "+300") offset below the hit label.
+   * @param {number} points
+   * @param {number} x
+   * @param {number} y
+   * @param {number} [multiplier=1]
+   * @param {string} [color='#e8fbff']
+   */
+  spawnScorePopup(points, x, y, multiplier = 1, color = '#e8fbff') {
+    const multTag = multiplier > 1 ? ` x${multiplier}` : '';
+    this.popups.push({
+      text: `+${points}${multTag}`,
+      x,
+      y: y + 12,
+      vy: -38,
+      color,
+      life: 0.8,
+      maxLife: 0.8,
+      fontSize: 15,
     });
   },
 
@@ -256,7 +279,7 @@ export const Feedback = {
       ctx.globalAlpha = alpha;
       ctx.translate(pop.x, pop.y);
       ctx.scale(popScale, popScale);
-      ctx.font = 'bold 20px "Segoe UI", system-ui, sans-serif';
+      ctx.font = `bold ${pop.fontSize || 20}px "Segoe UI", system-ui, sans-serif`;
       ctx.shadowColor = pop.color;
       ctx.shadowBlur = 14;
       ctx.lineWidth = 3;

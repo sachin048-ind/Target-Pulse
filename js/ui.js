@@ -322,3 +322,102 @@ export function drawDebugHitboxes(ctx, { player, targets = [], switches = [] } =
 
   ctx.restore();
 }
+
+/**
+ * Draws the final score breakdown panel for LEVEL_COMPLETE, WIN, or LOSE states.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} width
+ * @param {number} height
+ * @param {object} breakdown
+ * @param {string} [title='SCORE BREAKDOWN']
+ * @param {string} [accentColor='#00f5ff']
+ */
+export function drawScoreBreakdown(
+  ctx,
+  width,
+  height,
+  breakdown,
+  title = 'SCORE BREAKDOWN',
+  accentColor = '#00f5ff'
+) {
+  const panelW = 380;
+  const panelH = 290;
+  const panelX = (width - panelW) / 2;
+  const panelY = (height - panelH) / 2 + 12;
+
+  ctx.save();
+
+  ctx.fillStyle = 'rgba(4, 7, 18, 0.72)';
+  ctx.fillRect(0, 0, width, height);
+
+  ctx.fillStyle = 'rgba(7, 12, 28, 0.94)';
+  ctx.strokeStyle = accentColor;
+  ctx.lineWidth = 2;
+  ctx.shadowColor = accentColor;
+  ctx.shadowBlur = 18;
+  ctx.beginPath();
+  ctx.roundRect(panelX, panelY, panelW, panelH, 10);
+  ctx.fill();
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+
+  // Title
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 24px "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = accentColor;
+  ctx.fillText(title, width / 2, panelY + 34);
+
+  // Divider
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(panelX + 26, panelY + 58);
+  ctx.lineTo(panelX + panelW - 26, panelY + 58);
+  ctx.stroke();
+
+  const rows = [
+    ['PERFECT HITS', String(breakdown.perfectHits), '#00ff9d'],
+    ['GOOD HITS', String(breakdown.goodHits), '#00f5ff'],
+    ['MISSES', String(breakdown.misses), '#ff3b5c'],
+    ['MAX COMBO', `x${breakdown.maxCombo}`, '#ff8cf0'],
+    ['HIT SCORE', String(breakdown.hitScore), '#e8fbff'],
+    ['TIME BONUS', `+${breakdown.timeBonus}`, '#ffaa00'],
+  ];
+
+  let rowY = panelY + 82;
+  for (const [label, value, color] of rows) {
+    ctx.textAlign = 'left';
+    ctx.font = '600 13px "Consolas", "Courier New", monospace';
+    ctx.fillStyle = 'rgba(180, 225, 255, 0.8)';
+    ctx.fillText(label, panelX + 34, rowY);
+
+    ctx.textAlign = 'right';
+    ctx.font = 'bold 15px "Consolas", "Courier New", monospace';
+    ctx.fillStyle = color;
+    ctx.fillText(value, panelX + panelW - 34, rowY);
+    rowY += 26;
+  }
+
+  // Total divider
+  ctx.strokeStyle = 'rgba(0, 245, 255, 0.3)';
+  ctx.beginPath();
+  ctx.moveTo(panelX + 26, rowY + 2);
+  ctx.lineTo(panelX + panelW - 26, rowY + 2);
+  ctx.stroke();
+
+  // Total Score
+  ctx.textAlign = 'left';
+  ctx.font = 'bold 16px "Consolas", "Courier New", monospace';
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText('TOTAL SCORE', panelX + 34, rowY + 26);
+
+  ctx.textAlign = 'right';
+  ctx.font = 'bold 22px "Consolas", "Courier New", monospace';
+  ctx.shadowColor = '#00ff9d';
+  ctx.shadowBlur = 10;
+  ctx.fillStyle = '#00ff9d';
+  ctx.fillText(String(breakdown.totalScore), panelX + panelW - 34, rowY + 26);
+
+  ctx.restore();
+}
