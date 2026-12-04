@@ -86,6 +86,7 @@ export const GameState = {
   guided: false,
   tutorialStep: 0,
   guidedTarget: null,
+  loseReason: '',
   paused: false,
   showFps: false,
   debugMode: false,
@@ -170,6 +171,7 @@ export function loadLevel(n, { resetScore = n === 1 } = {}) {
   GameState.switches = config.switches.map((sw) => createSwitch(sw));
   GameState.tutorialStep = 0;
   GameState.guidedTarget = null;
+  GameState.loseReason = '';
   GameState.elapsedTime = 0;
   GameState.paused = false;
   Feedback.reset();
@@ -495,7 +497,14 @@ function updatePlaying(dt) {
     GameState.shotsLeft <= 0 &&
     GameState.targetsHit < GameState.targetGoal;
 
-  if (GameState.timer <= 0 || GameState.misses >= GameState.maxMisses || outOfAmmo) {
+  if (outOfAmmo) {
+    GameState.loseReason = 'OUT OF AMMO!';
+    setState(STATES.LOSE);
+  } else if (GameState.misses >= GameState.maxMisses) {
+    GameState.loseReason = 'MISS LIMIT REACHED!';
+    setState(STATES.LOSE);
+  } else if (GameState.timer <= 0) {
+    GameState.loseReason = 'TIME EXPIRED!';
     setState(STATES.LOSE);
   }
 }
@@ -699,7 +708,15 @@ export function render(ctx) {
         : GameState.currentState === STATES.LOSE
           ? '#ff3b5c'
           : '#00f5ff';
-    drawScoreBreakdown(ctx, width, height, getScoreBreakdown(), title, accent);
+    drawScoreBreakdown(
+      ctx,
+      width,
+      height,
+      getScoreBreakdown(),
+      title,
+      accent,
+      GameState.currentState === STATES.LOSE ? GameState.loseReason : ''
+    );
   }
 
   if (GameState.currentState === STATES.PAUSED) {

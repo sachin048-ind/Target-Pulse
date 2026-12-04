@@ -6,6 +6,7 @@
  */
 
 import { PULSE_LOOP_MODES } from './pulse.js';
+import { SWITCH_EFFECTS } from './switches.js';
 
 export const LEVELS = [
   {
@@ -92,20 +93,24 @@ export const LEVELS = [
     },
     switches: [
       {
-        x: 150,
-        y: 175,
-        size: 36,
-        label: 'GATE A',
-        activated: false,
-        linkGroup: 'A',
+        x: 135,
+        y: 190,
+        size: 42,
+        effect: SWITCH_EFFECTS.SLOW_PULSES,
+        cooldown: 6,
+        duration: 4,
+        cost: 1,
+        maxUses: 2,
       },
       {
-        x: 810,
-        y: 385,
-        size: 36,
-        label: 'GATE B',
-        activated: false,
-        linkGroup: 'B',
+        x: 825,
+        y: 370,
+        size: 42,
+        effect: SWITCH_EFFECTS.FREEZE_PULSE,
+        cooldown: 6,
+        duration: 3.5,
+        cost: 1,
+        maxUses: 2,
       },
     ],
   },

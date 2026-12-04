@@ -148,45 +148,79 @@ export function drawHUD(ctx, state) {
   ctx.fillStyle = '#e8fbff';
   ctx.fillText(`TARGETS ${targetsHit}/${safeGoal}`, centerX, goalY + goalH / 2 + 0.5);
 
-  // --- RIGHT CLUSTER: Shots/Ammo & Misses Allowed ---
+  // --- RIGHT CLUSTER: Shots/Ammo, Misses Allowed, & Optional Switch Uses ---
   const rightEdge = barX + barW - 14;
+  const flashLow = Math.sin((state.elapsedTime || 0) * 10) > 0;
 
   // Misses allowed
   const missesRemaining = Math.max(0, maxMisses - misses);
-  const missColor =
-    missesRemaining <= 1
+  const missesLow = missesRemaining <= 1;
+  const missColor = missesLow
+    ? flashLow
       ? '#ff3b5c'
-      : missesRemaining <= 2
-        ? '#ffaa00'
-        : '#e8fbff';
+      : '#ff99aa'
+    : missesRemaining <= 2
+      ? '#ffaa00'
+      : '#e8fbff';
 
   ctx.textAlign = 'right';
   ctx.font = '600 11px "Consolas", "Courier New", monospace';
-  ctx.fillStyle = 'rgba(148, 226, 255, 0.78)';
+  ctx.fillStyle = missesLow ? '#ff6b81' : 'rgba(148, 226, 255, 0.78)';
   ctx.fillText('MISSES', rightEdge, barY + 16);
 
   ctx.font = 'bold 18px "Consolas", "Courier New", monospace';
+  if (missesLow) {
+    ctx.shadowColor = '#ff3b5c';
+    ctx.shadowBlur = flashLow ? 12 : 4;
+  }
   ctx.fillStyle = missColor;
   ctx.fillText(`${misses}/${maxMisses}`, rightEdge, barY + 38);
+  ctx.shadowBlur = 0;
 
   // Shots / Ammo remaining
-  const ammoX = rightEdge - 92;
+  const ammoX = rightEdge - 86;
   const hasCap = typeof shotsLeft === 'number' && Number.isFinite(shotsLeft) && maxShots > 0;
+  const ammoLow = hasCap && shotsLeft <= Math.max(3, Math.ceil(maxShots * 0.25));
   const ammoText = hasCap ? `${shotsLeft}/${maxShots}` : '∞';
-  const ammoColor =
-    hasCap && shotsLeft <= 3
+  const ammoColor = ammoLow
+    ? flashLow
       ? '#ff3b5c'
-      : hasCap && shotsLeft <= Math.ceil(maxShots * 0.3)
-        ? '#ffaa00'
-        : '#00f5ff';
+      : '#ff99aa'
+    : hasCap && shotsLeft <= Math.ceil(maxShots * 0.45)
+      ? '#ffaa00'
+      : '#00f5ff';
 
   ctx.font = '600 11px "Consolas", "Courier New", monospace';
-  ctx.fillStyle = 'rgba(148, 226, 255, 0.78)';
+  ctx.fillStyle = ammoLow ? '#ff6b81' : 'rgba(148, 226, 255, 0.78)';
   ctx.fillText('AMMO', ammoX, barY + 16);
 
   ctx.font = 'bold 18px "Consolas", "Courier New", monospace';
+  if (ammoLow) {
+    ctx.shadowColor = '#ff3b5c';
+    ctx.shadowBlur = flashLow ? 12 : 4;
+  }
   ctx.fillStyle = ammoColor;
   ctx.fillText(ammoText, ammoX, barY + 38);
+  ctx.shadowBlur = 0;
+
+  // Optional capped switch uses indicator
+  const cappedSwitches = (state.switches || []).filter(
+    (sw) => Number.isFinite(sw.usesLeft) && sw.maxUses > 0
+  );
+  if (cappedSwitches.length > 0) {
+    const usesLeft = cappedSwitches.reduce((sum, sw) => sum + sw.usesLeft, 0);
+    const maxUses = cappedSwitches.reduce((sum, sw) => sum + sw.maxUses, 0);
+    const swX = ammoX - 78;
+    const swLow = usesLeft <= 1;
+
+    ctx.font = '600 11px "Consolas", "Courier New", monospace';
+    ctx.fillStyle = swLow ? '#ff6b81' : 'rgba(148, 226, 255, 0.78)';
+    ctx.fillText('SWITCH', swX, barY + 16);
+
+    ctx.font = 'bold 18px "Consolas", "Courier New", monospace';
+    ctx.fillStyle = swLow ? (flashLow ? '#ff3b5c' : '#ff99aa') : '#a855f7';
+    ctx.fillText(`${usesLeft}/${maxUses}`, swX, barY + 38);
+  }
 
   ctx.restore();
 }
@@ -338,7 +372,8 @@ export function drawScoreBreakdown(
   height,
   breakdown,
   title = 'SCORE BREAKDOWN',
-  accentColor = '#00f5ff'
+  accentColor = '#00f5ff',
+  subtitle = ''
 ) {
   const panelW = 380;
   const panelH = 290;
@@ -366,7 +401,13 @@ export function drawScoreBreakdown(
   ctx.textBaseline = 'middle';
   ctx.font = 'bold 24px "Segoe UI", system-ui, sans-serif';
   ctx.fillStyle = accentColor;
-  ctx.fillText(title, width / 2, panelY + 34);
+  ctx.fillText(title, width / 2, subtitle ? panelY + 28 : panelY + 34);
+
+  if (subtitle) {
+    ctx.font = '600 12px "Consolas", "Courier New", monospace';
+    ctx.fillStyle = '#ff99aa';
+    ctx.fillText(subtitle, width / 2, panelY + 47);
+  }
 
   // Divider
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';

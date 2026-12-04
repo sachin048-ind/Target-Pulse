@@ -54,6 +54,7 @@ export class Switch extends Sprite {
    * @param {number} [config.cooldown=6] - Seconds before switch can trigger again
    * @param {number} [config.duration=4] - Seconds for timed effects (0 = instant)
    * @param {number} [config.cost=0] - Extra shot/ammo cost to activate
+   * @param {number} [config.maxUses=0] - Max activations per level (0 = unlimited)
    * @param {string} [config.label]
    * @param {boolean} [config.activated=false]
    */
@@ -65,6 +66,7 @@ export class Switch extends Sprite {
     cooldown = 6,
     duration = 4,
     cost = 0,
+    maxUses = 0,
     label,
     activated = false,
     ...rest
@@ -85,6 +87,8 @@ export class Switch extends Sprite {
     this.cooldown = cooldown;
     this.duration = duration;
     this.cost = cost;
+    this.maxUses = maxUses;
+    this.usesLeft = maxUses > 0 ? maxUses : Infinity;
     this.label = label || meta.label;
     this.activated = activated;
 
@@ -100,6 +104,9 @@ export class Switch extends Sprite {
    * @returns {boolean}
    */
   canActivate(shotsLeft = Infinity) {
+    if (Number.isFinite(this.usesLeft) && this.usesLeft <= 0) {
+      return false;
+    }
     if (this.cooldownTimer > 0) {
       return false;
     }
@@ -142,6 +149,9 @@ export class Switch extends Sprite {
     this.activeTimer = this.duration;
     this.activated = true;
     this._affectedTargets = [];
+    if (Number.isFinite(this.usesLeft)) {
+      this.usesLeft = Math.max(0, this.usesLeft - 1);
+    }
 
     const alive = targets.filter((t) => t.isAlive());
 
@@ -288,8 +298,9 @@ export class Switch extends Sprite {
     }
 
     const meta = EFFECT_META[this.effect] || EFFECT_META[SWITCH_EFFECTS.SLOW_PULSES];
+    const depleted = Number.isFinite(this.usesLeft) && this.usesLeft <= 0;
     const onCooldown = this.cooldownTimer > 0;
-    const baseColor = onCooldown ? '#64748b' : meta.color;
+    const baseColor = depleted || onCooldown ? '#64748b' : meta.color;
     const half = this.w / 2;
 
     ctx.save();
@@ -336,11 +347,16 @@ export class Switch extends Sprite {
     ctx.textBaseline = 'top';
     ctx.font = 'bold 10px "Consolas", "Courier New", monospace';
     ctx.fillStyle = baseColor;
-    const statusText = onCooldown
-      ? `${this.label} (${this.cooldownTimer.toFixed(1)}s)`
-      : this.cost > 0
-        ? `${this.label} [-${this.cost}]`
-        : this.label;
+    let statusText = this.label;
+    if (depleted) {
+      statusText = `${this.label} (EMPTY)`;
+    } else if (onCooldown) {
+      statusText = `${this.label} (${this.cooldownTimer.toFixed(1)}s)`;
+    } else if (Number.isFinite(this.usesLeft)) {
+      statusText = `${this.label} [${this.usesLeft}/${this.maxUses}]`;
+    } else if (this.cost > 0) {
+      statusText = `${this.label} [-${this.cost}]`;
+    }
     ctx.fillText(statusText, this.x, this.y + half + 7);
 
     ctx.restore();
