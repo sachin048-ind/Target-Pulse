@@ -2,10 +2,17 @@
  * target.js
  * Target entity extending Sprite with position, radius, lifetime,
  * lifecycle states (SPAWNING, ACTIVE, HIT, MISSED, EXPIRED),
- * scale-in spawn animation, and shatter destroy animation.
+ * scale-in spawn animation, shatter destroy animation, integrated Pulse,
+ * and tryHit(target, click) evaluation.
  */
 
 import { Sprite } from './sprite.js';
+import { Pulse } from './pulse.js';
+
+export const CONFIG = {
+  PERFECT_TOLERANCE: 0.05, // Max phase distance from zone center for PERFECT
+  ZONE_TOLERANCE: 0.02,    // Forgiving edge tolerance around pulse correct zone
+};
 
 export const TARGET_STATES = Object.freeze({
   SPAWNING: 'SPAWNING',
@@ -13,6 +20,14 @@ export const TARGET_STATES = Object.freeze({
   HIT: 'HIT',
   MISSED: 'MISSED',
   EXPIRED: 'EXPIRED',
+});
+
+export const HIT_RESULTS = Object.freeze({
+  PERFECT: 'PERFECT',
+  GOOD: 'GOOD',
+  EARLY: 'EARLY',
+  LATE: 'LATE',
+  MISS: 'MISS',
 });
 
 const SHARD_COUNT = 10;
@@ -28,6 +43,7 @@ export class Target extends Sprite {
    * @param {number} [config.destroyDuration=0.32] - Shatter duration in seconds
    * @param {string} [config.color='#ff2bd6']
    * @param {boolean} [config.locked=false]
+   * @param {Pulse|object} [config.pulse] - Pulse instance or config
    */
   constructor({
     x = 480,
@@ -38,6 +54,7 @@ export class Target extends Sprite {
     destroyDuration = 0.32,
     color = '#ff2bd6',
     locked = false,
+    pulse = null,
     ...rest
   } = {}) {
     super({
@@ -55,6 +72,7 @@ export class Target extends Sprite {
     this.spawnDuration = spawnDuration;
     this.destroyDuration = destroyDuration;
     this.locked = locked;
+    this.pulse = pulse instanceof Pulse ? pulse : new Pulse(pulse || {});
 
     this.state = TARGET_STATES.SPAWNING;
     this.age = 0;
@@ -108,7 +126,7 @@ export class Target extends Sprite {
   }
 
   /**
-   * Marks the target as HIT and triggers cyan/white shatter.
+   * Marks the target as HIT and triggers green/white shatter.
    */
   hit() {
     this._beginShatter(TARGET_STATES.HIT, '#00ff9d');
@@ -129,7 +147,7 @@ export class Target extends Sprite {
   }
 
   /**
-   * Updates spawn scale-in, active lifetime, or destroy shatter animation.
+   * Updates spawn scale-in, active lifetime, pulse, or destroy shatter animation.
    * @param {number} dt - Delta time in seconds
    */
   update(dt) {
@@ -140,11 +158,12 @@ export class Target extends Sprite {
     if (this.state === TARGET_STATES.SPAWNING) {
       this.stateTimer += dt;
       const t = Math.min(1, this.stateTimer / this.spawnDuration);
-      // Smooth back-out overshoot from 0 -> ~1.08 -> 1.0
       const inv = t - 1;
       const c1 = 1.70158;
       const c3 = c1 + 1;
       this.scale = Math.max(0.01, 1 + c3 * inv * inv * inv + c1 * inv * inv);
+
+      this.pulse.update(dt);
 
       if (t >= 1) {
         this.scale = 1;
@@ -156,6 +175,7 @@ export class Target extends Sprite {
 
     if (this.state === TARGET_STATES.ACTIVE) {
       this.age += dt;
+      this.pulse.update(dt);
       if (this.lifetime > 0 && this.age >= this.lifetime) {
         this.expire();
       }
@@ -179,7 +199,7 @@ export class Target extends Sprite {
   }
 
   /**
-   * Draws either the scaled target (rings + center) or the shatter shards.
+   * Draws either the scaled target (pulse, rings, center) or the shatter shards.
    * @param {CanvasRenderingContext2D} ctx
    */
   draw(ctx) {
@@ -195,7 +215,7 @@ export class Target extends Sprite {
   }
 
   /**
-   * Renders the target's concentric neon rings, center dot, and lifetime arc.
+   * Renders the target's pulse ring, concentric neon rings, center dot, and lifetime arc.
    * @param {CanvasRenderingContext2D} ctx
    */
   _drawTargetBody(ctx) {
@@ -204,6 +224,11 @@ export class Target extends Sprite {
     ctx.save();
     ctx.translate(this.x, this.y);
     ctx.scale(this.scale, this.scale);
+
+    // Draw pulse indicator behind/around the target body when unlocked
+    if (!this.locked) {
+      this.pulse.draw(ctx, 0, 0, this.radius);
+    }
 
     ctx.shadowColor = activeColor;
     ctx.shadowBlur = this.locked ? 4 : this.glow;
@@ -300,6 +325,51 @@ export class Target extends Sprite {
 
     ctx.restore();
   }
+}
+
+/**
+ * Evaluates a shot against a target.
+ * Valid only if:
+ *  (a) the crosshair/click collides with the target (Sprite AABB or point-in-bounds)
+ *  (b) the target's pulse is inside the correct zone (with CONFIG.ZONE_TOLERANCE)
+ *
+ * @param {Target} target
+ * @param {Sprite|{ x: number, y: number }} click - Crosshair sprite or click point
+ * @returns {'PERFECT'|'GOOD'|'EARLY'|'LATE'|'MISS'}
+ */
+export function tryHit(target, click) {
+  if (!target || !click || !target.isAlive() || target.locked) {
+    return HIT_RESULTS.MISS;
+  }
+
+  // (a) Sprite collision check (AABB if click is a Sprite, otherwise point check)
+  const collides =
+    typeof click.getBounds === 'function'
+      ? target.intersects(click)
+      : target.containsPoint(click.x, click.y);
+
+  if (!collides) {
+    return HIT_RESULTS.MISS;
+  }
+
+  // (b) Pulse timing check with tolerance
+  const { pulse } = target;
+  const minZone = Math.max(0, pulse.zoneMin - CONFIG.ZONE_TOLERANCE);
+  const maxZone = Math.min(1, pulse.zoneMax + CONFIG.ZONE_TOLERANCE);
+  const zoneCenter = (pulse.zoneMin + pulse.zoneMax) / 2;
+
+  if (pulse.phase >= minZone && pulse.phase <= maxZone) {
+    const distFromCenter = Math.abs(pulse.phase - zoneCenter);
+    return distFromCenter <= CONFIG.PERFECT_TOLERANCE
+      ? HIT_RESULTS.PERFECT
+      : HIT_RESULTS.GOOD;
+  }
+
+  // Outside zone: determine EARLY vs LATE based on pulse travel direction
+  if (pulse.direction < 0) {
+    return pulse.phase > maxZone ? HIT_RESULTS.EARLY : HIT_RESULTS.LATE;
+  }
+  return pulse.phase < minZone ? HIT_RESULTS.EARLY : HIT_RESULTS.LATE;
 }
 
 /**
