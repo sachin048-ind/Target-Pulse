@@ -10,8 +10,8 @@ import { Sprite, pointInCircle, circleOverlapsCircle } from './sprite.js';
 import { Pulse, PULSE_LOOP_MODES } from './pulse.js';
 
 export const CONFIG = {
-  PERFECT_TOLERANCE: 0.05, // Max phase distance from zone center for PERFECT
-  ZONE_TOLERANCE: 0.02,    // Forgiving edge tolerance around pulse correct zone
+  PERFECT_TOLERANCE: 0.06, // Max phase distance from zone center for PERFECT
+  ZONE_TOLERANCE: 0.03,    // Fair edge tolerance around pulse correct zone
 };
 
 export const TARGET_STATES = Object.freeze({

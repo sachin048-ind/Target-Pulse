@@ -235,7 +235,8 @@ export function drawHUD(ctx, state) {
  */
 export function drawDebugFPS(ctx, state) {
   const dtMs = (state.lastDt * 1000).toFixed(1);
-  const label = `FPS: ${state.fps}  |  dt: ${dtMs}ms${state.paused ? '  [PAUSED]' : ''}`;
+  const slowTag = state.timeScale && state.timeScale < 1 ? `  [${state.timeScale}x]` : '';
+  const label = `FPS: ${state.fps}  |  dt: ${dtMs}ms${slowTag}${state.paused ? '  [PAUSED]' : ''}`;
 
   ctx.save();
   ctx.font = '600 13px "Consolas", "Courier New", monospace';

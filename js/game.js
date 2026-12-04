@@ -106,6 +106,7 @@ export const GameState = {
   paused: false,
   showFps: false,
   debugMode: false,
+  timeScale: 1,
   targets: [],
   switches: [],
   pulseTickTimer: 0,
@@ -397,6 +398,48 @@ export function toggleDebugMode() {
 }
 
 /**
+ * Debug helper: skips to the next level or triggers WIN if on the final level.
+ */
+export function debugSkipLevel() {
+  if (GameState.level < TOTAL_LEVELS) {
+    loadLevel(GameState.level + 1, { resetScore: false });
+    setState(STATES.PLAYING);
+    Feedback.spawnPopup(`SKIPPED TO LVL ${GameState.level}`, GameState.width / 2, 120, '#00f5ff');
+  } else {
+    awardTimeBonus();
+    AudioFX.playWin();
+    setState(STATES.WIN);
+  }
+}
+
+/**
+ * Debug helper: refills shots/ammo to the current level cap.
+ */
+export function debugRefillShots() {
+  if (GameState.maxShots > 0) {
+    GameState.shotsLeft = GameState.maxShots;
+    Feedback.spawnPopup('AMMO REFILLED', GameState.width / 2, 120, '#00ff9d');
+  } else {
+    Feedback.spawnPopup('AMMO UNLIMITED', GameState.width / 2, 120, '#00f5ff');
+  }
+}
+
+/**
+ * Debug helper: toggles slow-time simulation scale (1.0x <-> 0.4x).
+ * @returns {number}
+ */
+export function toggleSlowTime() {
+  GameState.timeScale = GameState.timeScale < 1 ? 1 : 0.4;
+  Feedback.spawnPopup(
+    `TIME ${GameState.timeScale}x`,
+    GameState.width / 2,
+    120,
+    '#ffaa00'
+  );
+  return GameState.timeScale;
+}
+
+/**
  * Updates smoothed FPS metrics using raw frame delta-time.
  * @param {number} dt - Frame delta in seconds
  */
@@ -430,6 +473,15 @@ function handleGlobalActions() {
   }
   if (wasKeyPressed('KeyM')) {
     AudioFX.toggleMute();
+  }
+  if (wasKeyPressed('KeyN')) {
+    debugSkipLevel();
+  }
+  if (wasKeyPressed('KeyA')) {
+    debugRefillShots();
+  }
+  if (wasKeyPressed('KeyT')) {
+    toggleSlowTime();
   }
 }
 
@@ -791,7 +843,7 @@ export function update(dt) {
   }
 
   if (GameState.currentState === STATES.PLAYING) {
-    updatePlaying(dt);
+    updatePlaying(dt * GameState.timeScale);
   }
 }
 
