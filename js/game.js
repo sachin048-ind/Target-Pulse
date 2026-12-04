@@ -11,6 +11,7 @@ import {
   drawPauseOverlay,
   drawScoreBreakdown,
   drawGuidedOverlay,
+  drawLevelBanner,
 } from './ui.js';
 import { Feedback } from './feedback.js';
 import { HIT_RESULTS, TARGET_STATES, TargetSpawner, tryHit } from './target.js';
@@ -665,6 +666,7 @@ export function render(ctx) {
 
   if (GameState.currentState === STATES.PLAYING) {
     drawGuidedOverlay(ctx, GameState, GameState.guidedTarget);
+    drawLevelBanner(ctx, GameState);
   }
 
   Feedback.drawWorld(ctx);

@@ -133,7 +133,14 @@ export class Switch extends Sprite {
     }
     if (this.effect === SWITCH_EFFECTS.FREEZE_PULSE) {
       const normal = alive.filter((t) => !t.isDecoy);
-      return normal.length > 0 ? [normal[0]] : [];
+      if (normal.length === 0) {
+        return [];
+      }
+      // Target the fastest active target
+      const fastest = normal.reduce((best, cur) =>
+        cur.pulse.speed > best.pulse.speed ? cur : best
+      );
+      return [fastest];
     }
     return alive;
   }
@@ -178,7 +185,13 @@ export class Switch extends Sprite {
       }
 
       case SWITCH_EFFECTS.FREEZE_PULSE: {
-        const candidate = alive.find((t) => !t.isDecoy) || alive[0];
+        const normal = alive.filter((t) => !t.isDecoy);
+        const candidate =
+          normal.length > 0
+            ? normal.reduce((best, cur) =>
+                cur.pulse.speed > best.pulse.speed ? cur : best
+              )
+            : alive[0];
         if (candidate) {
           this.linkedTarget = candidate;
           if (candidate.pulse._baseSpeed === undefined) {

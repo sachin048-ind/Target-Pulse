@@ -551,3 +551,44 @@ export function drawGuidedOverlay(ctx, state, firstTarget) {
 
   ctx.restore();
 }
+
+/**
+ * Draws a brief tactical banner at the start of Level 2.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {object} state
+ */
+export function drawLevelBanner(ctx, state) {
+  if (state.guided || state.elapsedTime > 5.0) {
+    return;
+  }
+
+  const alpha =
+    state.elapsedTime > 4.0 ? Math.max(0, 1 - (state.elapsedTime - 4.0)) : 1;
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = 'rgba(6, 11, 26, 0.86)';
+  ctx.strokeStyle = '#ff2bd6';
+  ctx.lineWidth = 1.5;
+
+  const w = 590;
+  const h = 34;
+  const x = (state.width - w) / 2;
+  const y = 80;
+
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, 8);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 13px "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = '#ff8cf0';
+  ctx.fillText(
+    `LEVEL ${state.level}: ${state.levelName.toUpperCase()} — Flip switches to tame fast pulses. Plan your shots!`,
+    state.width / 2,
+    y + h / 2
+  );
+  ctx.restore();
+}
