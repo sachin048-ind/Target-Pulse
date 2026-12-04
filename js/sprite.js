@@ -1,9 +1,68 @@
 /**
  * sprite.js
- * Base Sprite class for all drawable, collidable game entities.
- * Uses center-based (x, y) coordinates with width (w) and height (h).
- * Designed for procedural neon canvas rendering so sprite assets can be swapped later.
+ * Base Sprite class and 2D collision utilities (circle-vs-point,
+ * circle-vs-circle, and AABB) for Target Pulse.
  */
+
+/**
+ * Checks whether point (px, py) lies inside or on circle (cx, cy, radius).
+ * @param {number} px
+ * @param {number} py
+ * @param {number} cx
+ * @param {number} cy
+ * @param {number} radius
+ * @returns {boolean}
+ */
+export function pointInCircle(px, py, cx, cy, radius) {
+  const dx = px - cx;
+  const dy = py - cy;
+  return dx * dx + dy * dy <= radius * radius;
+}
+
+/**
+ * Checks whether two circles overlap, with optional extra spacing padding.
+ * @param {number} ax
+ * @param {number} ay
+ * @param {number} ar
+ * @param {number} bx
+ * @param {number} by
+ * @param {number} br
+ * @param {number} [padding=0]
+ * @returns {boolean}
+ */
+export function circleOverlapsCircle(ax, ay, ar, bx, by, br, padding = 0) {
+  const dx = ax - bx;
+  const dy = ay - by;
+  const minDist = ar + br + padding;
+  return dx * dx + dy * dy < minDist * minDist;
+}
+
+/**
+ * Checks whether two axis-aligned bounding boxes overlap.
+ * Boxes must expose { left, right, top, bottom }.
+ * @param {{ left: number, right: number, top: number, bottom: number }} a
+ * @param {{ left: number, right: number, top: number, bottom: number }} b
+ * @returns {boolean}
+ */
+export function aabbIntersects(a, b) {
+  return (
+    a.left < b.right &&
+    a.right > b.left &&
+    a.top < b.bottom &&
+    a.bottom > b.top
+  );
+}
+
+/**
+ * Checks whether point (px, py) lies inside an AABB { left, right, top, bottom }.
+ * @param {number} px
+ * @param {number} py
+ * @param {{ left: number, right: number, top: number, bottom: number }} box
+ * @returns {boolean}
+ */
+export function pointInAABB(px, py, box) {
+  return px >= box.left && px <= box.right && py >= box.top && py <= box.bottom;
+}
 
 export class Sprite {
   /**
@@ -64,14 +123,7 @@ export class Sprite {
    * @returns {boolean}
    */
   intersects(other) {
-    const a = this.getBounds();
-    const b = other.getBounds();
-    return (
-      a.left < b.right &&
-      a.right > b.left &&
-      a.top < b.bottom &&
-      a.bottom > b.top
-    );
+    return aabbIntersects(this.getBounds(), other.getBounds());
   }
 
   /**
@@ -81,8 +133,7 @@ export class Sprite {
    * @returns {boolean}
    */
   containsPoint(px, py) {
-    const b = this.getBounds();
-    return px >= b.left && px <= b.right && py >= b.top && py <= b.bottom;
+    return pointInAABB(px, py, this.getBounds());
   }
 
   /**

@@ -6,7 +6,7 @@
  * and tryHit(target, click) evaluation.
  */
 
-import { Sprite } from './sprite.js';
+import { Sprite, pointInCircle, circleOverlapsCircle } from './sprite.js';
 import { Pulse } from './pulse.js';
 
 export const CONFIG = {
@@ -342,11 +342,14 @@ export function tryHit(target, click) {
     return HIT_RESULTS.MISS;
   }
 
-  // (a) Sprite collision check (AABB if click is a Sprite, otherwise point check)
-  const collides =
-    typeof click.getBounds === 'function'
-      ? target.intersects(click)
-      : target.containsPoint(click.x, click.y);
+  // (a) Circle-vs-point check from crosshair center to target circle
+  const collides = pointInCircle(
+    click.x,
+    click.y,
+    target.x,
+    target.y,
+    target.radius
+  );
 
   if (!collides) {
     return HIT_RESULTS.MISS;
@@ -370,6 +373,79 @@ export function tryHit(target, click) {
     return pulse.phase > maxZone ? HIT_RESULTS.EARLY : HIT_RESULTS.LATE;
   }
   return pulse.phase < minZone ? HIT_RESULTS.EARLY : HIT_RESULTS.LATE;
+}
+
+/**
+ * Finds a non-overlapping (x, y) spawn position for a new target,
+ * keeping clear of existing alive targets and optional obstacles/switches.
+ * @param {Array<{ x: number, y: number, radius?: number, w?: number }>} existingEntities
+ * @param {object} [options]
+ * @param {number} [options.radius=28]
+ * @param {number} [options.width=960]
+ * @param {number} [options.height=540]
+ * @param {number} [options.marginX=70]
+ * @param {number} [options.topMargin=90]
+ * @param {number} [options.bottomMargin=60]
+ * @param {number} [options.padding=28] - Extra spacing between targets
+ * @param {number} [options.maxAttempts=50]
+ * @returns {{ x: number, y: number }}
+ */
+export function findNonOverlappingPosition(
+  existingEntities = [],
+  {
+    radius = 28,
+    width = 960,
+    height = 540,
+    marginX = 70,
+    topMargin = 90,
+    bottomMargin = 60,
+    padding = 28,
+    maxAttempts = 50,
+  } = {}
+) {
+  const minX = marginX + radius;
+  const maxX = Math.max(minX + 1, width - marginX - radius);
+  const minY = topMargin + radius;
+  const maxY = Math.max(minY + 1, height - bottomMargin - radius);
+
+  let bestCandidate = {
+    x: (minX + maxX) / 2,
+    y: (minY + maxY) / 2,
+  };
+  let bestMinClearance = -Infinity;
+
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    const x = minX + Math.random() * (maxX - minX);
+    const y = minY + Math.random() * (maxY - minY);
+
+    let overlaps = false;
+    let minClearance = Infinity;
+
+    for (const entity of existingEntities) {
+      if (entity.done) {
+        continue;
+      }
+      const otherRadius = entity.radius ?? (entity.w ? entity.w / 2 : 28);
+      if (circleOverlapsCircle(x, y, radius, entity.x, entity.y, otherRadius, padding)) {
+        overlaps = true;
+      }
+      const clearance = Math.hypot(x - entity.x, y - entity.y) - (radius + otherRadius);
+      if (clearance < minClearance) {
+        minClearance = clearance;
+      }
+    }
+
+    if (!overlaps) {
+      return { x, y };
+    }
+
+    if (minClearance > bestMinClearance) {
+      bestMinClearance = minClearance;
+      bestCandidate = { x, y };
+    }
+  }
+
+  return bestCandidate;
 }
 
 /**

@@ -4,13 +4,14 @@
  * with delta-time, input integration (aim/fire/pause/restart/FPS), and rendering.
  */
 
-import { drawDebugFPS, drawPauseOverlay } from './ui.js';
+import { drawDebugFPS, drawDebugHitboxes, drawPauseOverlay } from './ui.js';
 import {
   initInput,
   wasKeyPressed,
   clearJustPressed,
   updatePlayer,
   renderPlayer,
+  PlayerState,
 } from './player.js';
 
 const MAX_DT_SECONDS = 0.1;
@@ -55,6 +56,9 @@ export const GameState = {
   // Loop & debug flags
   paused: false,
   showFps: false,
+  debugMode: false,
+  targets: [],
+  switches: [],
   elapsedTime: 0,
   lastDt: 0,
   fps: 0,
@@ -135,6 +139,15 @@ export function toggleFps() {
 }
 
 /**
+ * Toggles debug hitbox and pulse-zone boundary rendering.
+ * @returns {boolean} New debugMode state
+ */
+export function toggleDebugMode() {
+  GameState.debugMode = !GameState.debugMode;
+  return GameState.debugMode;
+}
+
+/**
  * Updates smoothed FPS metrics using raw frame delta-time.
  * @param {number} dt - Frame delta in seconds
  */
@@ -162,6 +175,9 @@ function handleGlobalActions() {
   }
   if (wasKeyPressed('KeyF')) {
     toggleFps();
+  }
+  if (wasKeyPressed('KeyH')) {
+    toggleDebugMode();
   }
 }
 
@@ -256,7 +272,7 @@ function drawPlaceholderTitle(ctx, width, height) {
   ctx.font = '500 13px "Consolas", "Courier New", monospace';
   ctx.fillStyle = 'rgba(180, 225, 255, 0.65)';
   ctx.fillText(
-    'Mouse / Arrows + Space: Aim & Fire   •   [P] Pause   •   [R] Restart   •   [F] FPS',
+    'Mouse / Arrows + Space: Aim & Fire   •   [P] Pause   •   [R] Restart   •   [F] FPS   •   [H] Hitboxes',
     cx,
     height - 34
   );
@@ -273,6 +289,14 @@ export function render(ctx) {
   drawArcadeBackground(ctx, width, height);
   drawPlaceholderTitle(ctx, width, height);
   renderPlayer(ctx);
+
+  if (GameState.debugMode) {
+    drawDebugHitboxes(ctx, {
+      player: PlayerState,
+      targets: GameState.targets,
+      switches: GameState.switches,
+    });
+  }
 
   if (GameState.currentState === STATES.PAUSED) {
     drawPauseOverlay(ctx, width, height);
