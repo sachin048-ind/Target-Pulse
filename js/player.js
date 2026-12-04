@@ -1,10 +1,9 @@
 /**
  * player.js
- * Mouse and keyboard input manager + player aim reticle.
- * - Mouse move & click (left button) to aim and fire
- * - Arrow keys + Space as keyboard alternative
- * - Tracks "just pressed" events per frame and canvas-relative mouse coordinates
+ * Mouse and keyboard input manager + procedural neon CrosshairSprite.
  */
+
+import { Sprite } from './sprite.js';
 
 const RETICLE_SPEED = 440; // px/sec for arrow-key aiming
 const PLAYFIELD_MARGIN = 20;
@@ -19,14 +18,91 @@ export const InputState = {
   _initialized: false,
 };
 
-export const PlayerState = {
-  x: 480,
-  y: 270,
-  radius: 14,
-  fireFlashTimer: 0,
-  lastFireX: 480,
-  lastFireY: 270,
-};
+/**
+ * Procedural glowing neon crosshair extending Sprite.
+ */
+export class CrosshairSprite extends Sprite {
+  constructor(config = {}) {
+    super({
+      x: 480,
+      y: 270,
+      w: 32,
+      h: 32,
+      color: '#00f5ff',
+      glow: 12,
+      ...config,
+    });
+    this.fireFlashTimer = 0;
+    this.lastFireX = this.x;
+    this.lastFireY = this.y;
+  }
+
+  /**
+   * Triggers a brief neon fire-ring animation at the current aim coordinates.
+   */
+  triggerFireFlash() {
+    this.fireFlashTimer = 0.18;
+    this.lastFireX = this.x;
+    this.lastFireY = this.y;
+  }
+
+  /**
+   * Draws the procedural neon crosshair and fire pulse ring.
+   * @param {CanvasRenderingContext2D} ctx
+   */
+  draw(ctx) {
+    if (!this.visible) {
+      return;
+    }
+
+    const radius = this.w * 0.44;
+    ctx.save();
+
+    if (this.fireFlashTimer > 0) {
+      const progress = 1 - this.fireFlashTimer / 0.18;
+      const ringRadius = radius + progress * 24;
+      ctx.beginPath();
+      ctx.arc(this.lastFireX, this.lastFireY, ringRadius, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(255, 43, 214, ${1 - progress})`;
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+    }
+
+    ctx.shadowColor = this.color;
+    ctx.shadowBlur = this.glow;
+    ctx.strokeStyle = this.color;
+    ctx.lineWidth = 2;
+
+    // Outer neon ring
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, radius, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Crosshair ticks
+    const inner = 5;
+    const outer = radius + 6;
+    ctx.beginPath();
+    ctx.moveTo(this.x - outer, this.y);
+    ctx.lineTo(this.x - inner, this.y);
+    ctx.moveTo(this.x + inner, this.y);
+    ctx.lineTo(this.x + outer, this.y);
+    ctx.moveTo(this.x, this.y - outer);
+    ctx.lineTo(this.x, this.y - inner);
+    ctx.moveTo(this.x, this.y + inner);
+    ctx.lineTo(this.x, this.y + outer);
+    ctx.stroke();
+
+    // Center precision dot
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+}
+
+export const PlayerState = new CrosshairSprite();
 
 /**
  * Converts client mouse coordinates to logical canvas coordinates,
@@ -182,9 +258,7 @@ export function updatePlayer(dt, canvasWidth, canvasHeight) {
   }
 
   if (wasFirePressed()) {
-    PlayerState.fireFlashTimer = 0.18;
-    PlayerState.lastFireX = PlayerState.x;
-    PlayerState.lastFireY = PlayerState.y;
+    PlayerState.triggerFireFlash();
   }
 
   if (PlayerState.fireFlashTimer > 0) {
@@ -193,53 +267,9 @@ export function updatePlayer(dt, canvasWidth, canvasHeight) {
 }
 
 /**
- * Renders the neon aim reticle and brief fire pulse on the canvas.
+ * Renders the player crosshair sprite.
  * @param {CanvasRenderingContext2D} ctx
  */
 export function renderPlayer(ctx) {
-  const { x, y, radius, fireFlashTimer, lastFireX, lastFireY } = PlayerState;
-
-  ctx.save();
-
-  // Fire feedback ring at last shot location
-  if (fireFlashTimer > 0) {
-    const progress = 1 - fireFlashTimer / 0.18;
-    const ringRadius = radius + progress * 24;
-    ctx.beginPath();
-    ctx.arc(lastFireX, lastFireY, ringRadius, 0, Math.PI * 2);
-    ctx.strokeStyle = `rgba(255, 43, 214, ${1 - progress})`;
-    ctx.lineWidth = 2.5;
-    ctx.stroke();
-  }
-
-  // Outer reticle ring
-  ctx.shadowColor = '#00f5ff';
-  ctx.shadowBlur = 10;
-  ctx.strokeStyle = '#00f5ff';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.arc(x, y, radius, 0, Math.PI * 2);
-  ctx.stroke();
-
-  // Crosshair ticks
-  const inner = 5;
-  const outer = radius + 6;
-  ctx.beginPath();
-  ctx.moveTo(x - outer, y);
-  ctx.lineTo(x - inner, y);
-  ctx.moveTo(x + inner, y);
-  ctx.lineTo(x + outer, y);
-  ctx.moveTo(x, y - outer);
-  ctx.lineTo(x, y - inner);
-  ctx.moveTo(x, y + inner);
-  ctx.lineTo(x, y + outer);
-  ctx.stroke();
-
-  // Center dot
-  ctx.fillStyle = '#ffffff';
-  ctx.beginPath();
-  ctx.arc(x, y, 2.2, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.restore();
+  PlayerState.draw(ctx);
 }
