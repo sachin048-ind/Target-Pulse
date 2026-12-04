@@ -34,6 +34,8 @@ const FPS_SAMPLE_INTERVAL = 0.25;
 export const SCORE_CONFIG = {
   PERFECT_POINTS: 200,
   GOOD_POINTS: 100,
+  BONUS_POINTS: 500,
+  DECOY_PENALTY: 150,
   COMBO_STEP: 0.5,
   MAX_MULTIPLIER: 5,
   TIME_BONUS_PER_SECOND: 25,
@@ -239,8 +241,9 @@ export function applyShotResult(result, x, y, target = null) {
       GameState.goodHits += 1;
     }
 
-    const basePoints =
-      result === HIT_RESULTS.PERFECT
+    const basePoints = target?.isBonus
+      ? SCORE_CONFIG.BONUS_POINTS
+      : result === HIT_RESULTS.PERFECT
         ? SCORE_CONFIG.PERFECT_POINTS
         : SCORE_CONFIG.GOOD_POINTS;
     const multiplier = getComboMultiplier(GameState.combo);
@@ -249,10 +252,25 @@ export function applyShotResult(result, x, y, target = null) {
     GameState.hitScore += points;
     GameState.score += points;
 
-    const popupColor =
-      result === HIT_RESULTS.PERFECT ? '#00ff9d' : '#00f5ff';
+    const popupColor = target?.isBonus
+      ? '#ffd700'
+      : result === HIT_RESULTS.PERFECT
+        ? '#00ff9d'
+        : '#00f5ff';
+    if (target?.isBonus) {
+      Feedback.spawnPopup('BONUS!', x, y - 16, '#ffd700');
+    }
     Feedback.spawnScorePopup(points, x, y, multiplier, popupColor);
     return points;
+  }
+
+  // Decoy hit costs points and a miss, and resets combo
+  if (result === HIT_RESULTS.DECOY) {
+    GameState.combo = 0;
+    GameState.misses += 1;
+    GameState.score = Math.max(0, GameState.score - SCORE_CONFIG.DECOY_PENALTY);
+    Feedback.spawnPopup(`-${SCORE_CONFIG.DECOY_PENALTY}`, x, y + 12, '#ff3b5c');
+    return -SCORE_CONFIG.DECOY_PENALTY;
   }
 
   // Miss / bad timing resets combo
@@ -471,7 +489,12 @@ function updatePlaying(dt) {
     const wasAlive = target.isAlive();
     target.update(dt);
 
-    if (wasAlive && target.state === TARGET_STATES.EXPIRED && !target.isDecoy) {
+    if (
+      wasAlive &&
+      target.state === TARGET_STATES.EXPIRED &&
+      !target.isDecoy &&
+      !target.isBonus
+    ) {
       GameState.combo = 0;
       GameState.misses += 1;
     }

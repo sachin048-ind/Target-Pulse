@@ -50,6 +50,14 @@ const FEEDBACK_PROFILES = {
     shakeIntensity: 8,
     shakeDuration: 0.22,
   },
+  [HIT_RESULTS.DECOY]: {
+    label: 'DECOY!',
+    color: '#ff3b5c',
+    particles: 14,
+    flashAlpha: 0.24,
+    shakeIntensity: 10,
+    shakeDuration: 0.25,
+  },
 };
 
 export const Feedback = {
@@ -187,7 +195,11 @@ export const Feedback = {
       target.color = profile.color;
       if (result === HIT_RESULTS.PERFECT || result === HIT_RESULTS.GOOD) {
         target.hit();
-      } else if (result === HIT_RESULTS.EARLY || result === HIT_RESULTS.LATE) {
+      } else if (
+        result === HIT_RESULTS.EARLY ||
+        result === HIT_RESULTS.LATE ||
+        result === HIT_RESULTS.DECOY
+      ) {
         target.miss();
       }
     }

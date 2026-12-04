@@ -28,6 +28,7 @@ export const HIT_RESULTS = Object.freeze({
   EARLY: 'EARLY',
   LATE: 'LATE',
   MISS: 'MISS',
+  DECOY: 'DECOY',
 });
 
 const SHARD_COUNT = 10;
@@ -44,6 +45,7 @@ export class Target extends Sprite {
    * @param {string} [config.color='#ff2bd6']
    * @param {boolean} [config.locked=false]
    * @param {boolean} [config.isDecoy=false]
+   * @param {boolean} [config.isBonus=false]
    * @param {Pulse|object} [config.pulse] - Pulse instance or config
    */
   constructor({
@@ -56,6 +58,7 @@ export class Target extends Sprite {
     color = '#ff2bd6',
     locked = false,
     isDecoy = false,
+    isBonus = false,
     pulse = null,
     ...rest
   } = {}) {
@@ -64,8 +67,8 @@ export class Target extends Sprite {
       y,
       w: radius * 2,
       h: radius * 2,
-      color: isDecoy ? '#ff3b5c' : color,
-      glow: 16,
+      color: isDecoy ? '#ff3b5c' : isBonus ? '#ffd700' : color,
+      glow: isBonus ? 20 : 16,
       ...rest,
     });
 
@@ -75,6 +78,7 @@ export class Target extends Sprite {
     this.destroyDuration = destroyDuration;
     this.locked = locked;
     this.isDecoy = isDecoy;
+    this.isBonus = isBonus;
     this.pulse = pulse instanceof Pulse ? pulse : new Pulse(pulse || {});
 
     this.state = TARGET_STATES.SPAWNING;
@@ -239,29 +243,60 @@ export class Target extends Sprite {
     // Translucent core fill
     ctx.fillStyle = this.locked
       ? 'rgba(100, 116, 139, 0.14)'
-      : 'rgba(255, 43, 214, 0.14)';
+      : this.isDecoy
+        ? 'rgba(255, 59, 92, 0.18)'
+        : this.isBonus
+          ? 'rgba(255, 215, 0, 0.18)'
+          : 'rgba(255, 43, 214, 0.14)';
     ctx.beginPath();
     ctx.arc(0, 0, this.radius, 0, Math.PI * 2);
     ctx.fill();
 
-    // Outer neon ring
+    // Outer neon ring (dashed hazard ring for decoys)
     ctx.strokeStyle = activeColor;
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = this.isBonus ? 3 : 2.5;
+    if (this.isDecoy) {
+      ctx.setLineDash([6, 4]);
+    }
     ctx.beginPath();
     ctx.arc(0, 0, this.radius, 0, Math.PI * 2);
     ctx.stroke();
+    ctx.setLineDash([]);
 
-    // Inner bullseye ring (or decoy warning X)
+    // Inner bullseye ring (decoy warning X, bonus diamond, or standard ring)
     if (this.isDecoy) {
-      ctx.strokeStyle = '#ff3b5c';
-      ctx.lineWidth = 2;
-      const r = this.radius * 0.42;
+      ctx.strokeStyle = '#ffaa00';
+      ctx.lineWidth = 2.2;
+      const r = this.radius * 0.38;
       ctx.beginPath();
       ctx.moveTo(-r, -r);
       ctx.lineTo(r, r);
       ctx.moveTo(r, -r);
       ctx.lineTo(-r, r);
       ctx.stroke();
+
+      ctx.shadowBlur = 0;
+      ctx.font = 'bold 9px "Consolas", "Courier New", monospace';
+      ctx.fillStyle = '#ff99aa';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.fillText('DECOY', 0, this.radius + 5);
+    } else if (this.isBonus) {
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.8;
+      const d = this.radius * 0.48;
+      ctx.beginPath();
+      ctx.moveTo(0, -d);
+      ctx.lineTo(d, 0);
+      ctx.lineTo(0, d);
+      ctx.lineTo(-d, 0);
+      ctx.closePath();
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffd700';
+      ctx.beginPath();
+      ctx.arc(0, 0, 4, 0, Math.PI * 2);
+      ctx.fill();
     } else {
       ctx.strokeStyle = this.locked ? '#94a3b8' : '#00f5ff';
       ctx.lineWidth = 1.75;
@@ -370,9 +405,9 @@ export function tryHit(target, click) {
     return HIT_RESULTS.MISS;
   }
 
-  // Shooting a decoy always counts as a MISS
+  // Shooting a decoy always counts as DECOY penalty
   if (target.isDecoy) {
-    return HIT_RESULTS.MISS;
+    return HIT_RESULTS.DECOY;
   }
 
   // (b) Pulse timing check with tolerance
@@ -517,6 +552,8 @@ export class TargetSpawner {
     this.targetLifetime = config.targetLifetime ?? 4.5;
     this.zoneMin = config.zoneMin ?? 0.38;
     this.zoneMax = config.zoneMax ?? 0.62;
+    this.decoyChance = config.decoyChance ?? 0;
+    this.bonusChance = config.bonusChance ?? 0;
     this.scriptedQueue = Array.isArray(config.scripted)
       ? config.scripted.map((item) => ({ ...item }))
       : [];
@@ -576,7 +613,21 @@ export class TargetSpawner {
       return null;
     }
 
-    const radius = scriptedItem?.radius ?? this.targetRadius;
+    let isDecoy = scriptedItem?.isDecoy ?? false;
+    let isBonus = scriptedItem?.isBonus ?? false;
+
+    if (!scriptedItem) {
+      const normalAlive = targets.filter((t) => t.isAlive() && !t.isDecoy).length;
+      const roll = Math.random();
+      if (normalAlive >= 1 && roll < this.decoyChance) {
+        isDecoy = true;
+      } else if (roll < this.decoyChance + this.bonusChance) {
+        isBonus = true;
+      }
+    }
+
+    const radius =
+      scriptedItem?.radius ?? (isBonus ? 22 : this.targetRadius);
     const allObstacles = [...targets, ...avoid];
     const pos =
       scriptedItem &&
@@ -590,16 +641,19 @@ export class TargetSpawner {
             padding: this.minSpacing,
           });
 
-    const speed = this._resolvePulseSpeed(
-      scriptedItem?.pulseSpeed ?? this.pulseSpeed
-    );
+    const speed = isBonus
+      ? 1.75
+      : this._resolvePulseSpeed(scriptedItem?.pulseSpeed ?? this.pulseSpeed);
 
     const target = createTarget({
       x: pos.x,
       y: pos.y,
       radius,
-      lifetime: scriptedItem?.lifetime ?? this.targetLifetime,
+      lifetime:
+        scriptedItem?.lifetime ?? (isBonus ? 3.2 : this.targetLifetime),
       locked: scriptedItem?.locked ?? false,
+      isDecoy,
+      isBonus,
       color: scriptedItem?.color ?? '#ff2bd6',
       pulse: {
         speed,

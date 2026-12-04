@@ -30,6 +30,8 @@ export const LEVELS = [
       pulseLoopMode: PULSE_LOOP_MODES.PING_PONG,
       targetRadius: 32,
       targetLifetime: 7.0,
+      decoyChance: 0,
+      bonusChance: 0.12,
       scripted: [
         {
           x: 480,
@@ -89,6 +91,8 @@ export const LEVELS = [
       pulseLoopMode: PULSE_LOOP_MODES.PING_PONG,
       targetRadius: 25,
       targetLifetime: 12.0,
+      decoyChance: 0.22,
+      bonusChance: 0.15,
       scripted: [
         {
           // Fast hard target — ideal to slow or freeze with a switch
