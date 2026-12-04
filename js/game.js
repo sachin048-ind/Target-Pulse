@@ -73,6 +73,7 @@ const VALID_STATE_SET = new Set(Object.values(STATES));
 export const GameState = {
   width: 960,
   height: 540,
+  dpr: 1,
 
   // State machine
   currentState: STATES.MENU,
@@ -207,6 +208,7 @@ export function loadLevel(n, { resetScore = n === 1 } = {}) {
   PlayerState.cooldownTimer = 0;
   PlayerState.fireFlashTimer = 0;
   PlayerState.recoil = 0;
+  PlayerState.justFired = false;
   Feedback.reset();
 
   spawner.reset({
@@ -548,8 +550,9 @@ function handlePlayerShot() {
     GameState.shotsLeft -= 1;
   }
 
-  // Find the topmost alive target under the crosshair
+  // Find the closest alive unlocked target under the crosshair
   let hitTarget = null;
+  let bestDistSq = Infinity;
   let shotResult = HIT_RESULTS.MISS;
 
   for (let i = GameState.targets.length - 1; i >= 0; i -= 1) {
@@ -558,10 +561,18 @@ function handlePlayerShot() {
       continue;
     }
     if (pointInCircle(PlayerState.x, PlayerState.y, target.x, target.y, target.radius)) {
-      hitTarget = target;
-      shotResult = tryHit(target, PlayerState);
-      break;
+      const dx = PlayerState.x - target.x;
+      const dy = PlayerState.y - target.y;
+      const distSq = dx * dx + dy * dy;
+      if (distSq < bestDistSq) {
+        bestDistSq = distSq;
+        hitTarget = target;
+      }
     }
+  }
+
+  if (hitTarget) {
+    shotResult = tryHit(hitTarget, PlayerState);
   }
 
   applyShotResult(shotResult, PlayerState.x, PlayerState.y, hitTarget);
@@ -613,6 +624,10 @@ function updatePulseAudio(dt) {
  * @param {number} dt
  */
 function updatePlaying(dt) {
+  if (GameState.currentState !== STATES.PLAYING) {
+    return;
+  }
+
   GameState.timer = Math.max(0, GameState.timer - dt);
 
   spawner.update(dt, GameState.targets, {
@@ -986,7 +1001,8 @@ function drawPlaceholderTitle(ctx, width, height) {
  * @param {CanvasRenderingContext2D} ctx
  */
 export function render(ctx) {
-  const { width, height } = GameState;
+  const { width, height, dpr } = GameState;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const { dx, dy } = Feedback.getShakeOffset();
 
   ctx.save();
@@ -1154,8 +1170,8 @@ function gameLoopInit(ctx, frame) {
  * @param {CanvasRenderingContext2D} ctx
  */
 export function initGame(canvas, ctx) {
-  GameState.width = canvas.width;
-  GameState.height = canvas.height;
+  GameState.width = 960;
+  GameState.height = 540;
   initInput(canvas);
   startLoop(ctx);
 }

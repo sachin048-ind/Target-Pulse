@@ -8,6 +8,8 @@
 import { Sprite } from './sprite.js';
 
 export const CONFIG = {
+  LOGICAL_WIDTH: 960,
+  LOGICAL_HEIGHT: 540,
   RETICLE_SPEED: 440,        // Arrow-key movement speed (px/s)
   PLAYFIELD_MARGIN: 20,      // Clamp margin inside canvas bounds (px)
   USE_SMOOTHING: true,       // Slight smoothing when following mouse
@@ -175,15 +177,15 @@ export const PlayerState = new CrosshairSprite();
  */
 function getCanvasMousePos(canvas, event) {
   const rect = canvas.getBoundingClientRect();
-  const scaleX = rect.width > 0 ? canvas.width / rect.width : 1;
-  const scaleY = rect.height > 0 ? canvas.height / rect.height : 1;
+  const scaleX = rect.width > 0 ? CONFIG.LOGICAL_WIDTH / rect.width : 1;
+  const scaleY = rect.height > 0 ? CONFIG.LOGICAL_HEIGHT / rect.height : 1;
 
   const x = (event.clientX - rect.left) * scaleX;
   const y = (event.clientY - rect.top) * scaleY;
 
   return {
-    x: Math.max(0, Math.min(canvas.width, x)),
-    y: Math.max(0, Math.min(canvas.height, y)),
+    x: Math.max(0, Math.min(CONFIG.LOGICAL_WIDTH, x)),
+    y: Math.max(0, Math.min(CONFIG.LOGICAL_HEIGHT, y)),
   };
 }
 
@@ -235,6 +237,14 @@ export function initInput(canvas) {
     if (event.button === 0) {
       InputState.mouseDown = false;
     }
+  });
+
+  // Prevent browser text selection or context menu on rapid double-clicks
+  canvas.addEventListener('dblclick', (event) => {
+    event.preventDefault();
+  });
+  canvas.addEventListener('contextmenu', (event) => {
+    event.preventDefault();
   });
 
   window.addEventListener('keydown', (event) => {
