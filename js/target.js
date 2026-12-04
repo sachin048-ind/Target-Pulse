@@ -43,6 +43,7 @@ export class Target extends Sprite {
    * @param {number} [config.destroyDuration=0.32] - Shatter duration in seconds
    * @param {string} [config.color='#ff2bd6']
    * @param {boolean} [config.locked=false]
+   * @param {boolean} [config.isDecoy=false]
    * @param {Pulse|object} [config.pulse] - Pulse instance or config
    */
   constructor({
@@ -54,6 +55,7 @@ export class Target extends Sprite {
     destroyDuration = 0.32,
     color = '#ff2bd6',
     locked = false,
+    isDecoy = false,
     pulse = null,
     ...rest
   } = {}) {
@@ -62,7 +64,7 @@ export class Target extends Sprite {
       y,
       w: radius * 2,
       h: radius * 2,
-      color,
+      color: isDecoy ? '#ff3b5c' : color,
       glow: 16,
       ...rest,
     });
@@ -72,6 +74,7 @@ export class Target extends Sprite {
     this.spawnDuration = spawnDuration;
     this.destroyDuration = destroyDuration;
     this.locked = locked;
+    this.isDecoy = isDecoy;
     this.pulse = pulse instanceof Pulse ? pulse : new Pulse(pulse || {});
 
     this.state = TARGET_STATES.SPAWNING;
@@ -226,7 +229,7 @@ export class Target extends Sprite {
     ctx.scale(this.scale, this.scale);
 
     // Draw pulse indicator behind/around the target body when unlocked
-    if (!this.locked) {
+    if (!this.locked && !this.isDecoy) {
       this.pulse.draw(ctx, 0, 0, this.radius);
     }
 
@@ -248,18 +251,30 @@ export class Target extends Sprite {
     ctx.arc(0, 0, this.radius, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Inner bullseye ring
-    ctx.strokeStyle = this.locked ? '#94a3b8' : '#00f5ff';
-    ctx.lineWidth = 1.75;
-    ctx.beginPath();
-    ctx.arc(0, 0, this.radius * 0.52, 0, Math.PI * 2);
-    ctx.stroke();
+    // Inner bullseye ring (or decoy warning X)
+    if (this.isDecoy) {
+      ctx.strokeStyle = '#ff3b5c';
+      ctx.lineWidth = 2;
+      const r = this.radius * 0.42;
+      ctx.beginPath();
+      ctx.moveTo(-r, -r);
+      ctx.lineTo(r, r);
+      ctx.moveTo(r, -r);
+      ctx.lineTo(-r, r);
+      ctx.stroke();
+    } else {
+      ctx.strokeStyle = this.locked ? '#94a3b8' : '#00f5ff';
+      ctx.lineWidth = 1.75;
+      ctx.beginPath();
+      ctx.arc(0, 0, this.radius * 0.52, 0, Math.PI * 2);
+      ctx.stroke();
 
-    // Center node
-    ctx.fillStyle = this.locked ? '#94a3b8' : '#ffffff';
-    ctx.beginPath();
-    ctx.arc(0, 0, 4.2, 0, Math.PI * 2);
-    ctx.fill();
+      // Center node
+      ctx.fillStyle = this.locked ? '#94a3b8' : '#ffffff';
+      ctx.beginPath();
+      ctx.arc(0, 0, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     // Subtle remaining-lifetime arc when ACTIVE
     if (this.state === TARGET_STATES.ACTIVE && this.lifetime > 0 && !this.locked) {
@@ -352,6 +367,11 @@ export function tryHit(target, click) {
   );
 
   if (!collides) {
+    return HIT_RESULTS.MISS;
+  }
+
+  // Shooting a decoy always counts as a MISS
+  if (target.isDecoy) {
     return HIT_RESULTS.MISS;
   }
 

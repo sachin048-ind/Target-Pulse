@@ -386,9 +386,26 @@ function updateGuidedTutorial() {
 }
 
 /**
- * Handles firing against active targets and updates score, combo, and ammo.
+ * Handles firing against switches or active targets, updating score, combo, and ammo.
  */
 function handlePlayerShot() {
+  // Check switches first so clicking/shooting a switch triggers its tactical effect
+  for (const sw of GameState.switches) {
+    if (sw.visible && sw.containsPoint(PlayerState.x, PlayerState.y)) {
+      if (!sw.canActivate(GameState.shotsLeft)) {
+        Feedback.spawnPopup('COOLDOWN', sw.x, sw.y, '#94a3b8');
+        return;
+      }
+      if (sw.cost > 0 && Number.isFinite(GameState.shotsLeft)) {
+        GameState.shotsLeft -= sw.cost;
+      }
+      const outcome = sw.activate(GameState.targets);
+      Feedback.spawnBurst(sw.x, sw.y, outcome.color, 12);
+      Feedback.spawnPopup(outcome.message, sw.x, sw.y, outcome.color);
+      return;
+    }
+  }
+
   if (Number.isFinite(GameState.shotsLeft)) {
     if (GameState.shotsLeft <= 0) {
       return;
@@ -442,12 +459,16 @@ function updatePlaying(dt) {
     handlePlayerShot();
   }
 
+  for (const sw of GameState.switches) {
+    sw.update(dt);
+  }
+
   for (let i = GameState.targets.length - 1; i >= 0; i -= 1) {
     const target = GameState.targets[i];
     const wasAlive = target.isAlive();
     target.update(dt);
 
-    if (wasAlive && target.state === TARGET_STATES.EXPIRED) {
+    if (wasAlive && target.state === TARGET_STATES.EXPIRED && !target.isDecoy) {
       GameState.combo = 0;
       GameState.misses += 1;
     }
@@ -625,6 +646,7 @@ export function render(ctx) {
   }
 
   for (const sw of GameState.switches) {
+    sw.drawLink(ctx, GameState.targets);
     sw.draw(ctx);
   }
 
