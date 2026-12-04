@@ -7,7 +7,7 @@
  */
 
 import { Sprite, pointInCircle, circleOverlapsCircle } from './sprite.js';
-import { Pulse } from './pulse.js';
+import { Pulse, PULSE_LOOP_MODES } from './pulse.js';
 
 export const CONFIG = {
   PERFECT_TOLERANCE: 0.05, // Max phase distance from zone center for PERFECT
@@ -455,4 +455,142 @@ export function findNonOverlappingPosition(
  */
 export function createTarget(config = {}) {
   return new Target(config);
+}
+
+/**
+ * Data-driven TargetSpawner supporting scripted positions, random non-overlapping
+ * placement, max-concurrent limits, spawn intervals, and per-target pulse speeds.
+ */
+export class TargetSpawner {
+  /**
+   * @param {object} [config]
+   * @param {'random'|'scripted'|'mixed'} [config.mode='random']
+   * @param {number} [config.maxConcurrent=3]
+   * @param {number} [config.spawnInterval=1.1]
+   * @param {number} [config.initialDelay=0.25]
+   * @param {number} [config.minSpacing=30]
+   * @param {number} [config.totalTargets=0] - 0 = unlimited (timer/goal-driven)
+   * @param {number|[number, number]} [config.pulseSpeed=0.85]
+   * @param {string} [config.pulseLoopMode='ping-pong']
+   * @param {number} [config.targetRadius=28]
+   * @param {number} [config.targetLifetime=4.5]
+   * @param {Array<object>} [config.scripted=[]]
+   */
+  constructor(config = {}) {
+    this.reset(config);
+  }
+
+  /**
+   * Resets the spawner with a new level spawner configuration.
+   * @param {object} [config]
+   */
+  reset(config = {}) {
+    this.mode = config.mode ?? 'random';
+    this.maxConcurrent = config.maxConcurrent ?? 3;
+    this.spawnInterval = config.spawnInterval ?? 1.1;
+    this.spawnTimer = config.initialDelay ?? 0.25;
+    this.minSpacing = config.minSpacing ?? 30;
+    this.totalTargets = config.totalTargets ?? 0;
+    this.pulseSpeed = config.pulseSpeed ?? 0.85;
+    this.pulseLoopMode = config.pulseLoopMode ?? PULSE_LOOP_MODES.PING_PONG;
+    this.targetRadius = config.targetRadius ?? 28;
+    this.targetLifetime = config.targetLifetime ?? 4.5;
+    this.scriptedQueue = Array.isArray(config.scripted)
+      ? config.scripted.map((item) => ({ ...item }))
+      : [];
+    this.spawnedCount = 0;
+  }
+
+  /**
+   * Resolves a pulse speed from a scalar or [min, max] range.
+   * @param {number|[number, number]} speedSpec
+   * @returns {number}
+   */
+  _resolvePulseSpeed(speedSpec) {
+    if (Array.isArray(speedSpec) && speedSpec.length >= 2) {
+      const [min, max] = speedSpec;
+      return min + Math.random() * (max - min);
+    }
+    return typeof speedSpec === 'number' ? speedSpec : 0.85;
+  }
+
+  /**
+   * Returns true if no more targets will be spawned by this spawner.
+   * @returns {boolean}
+   */
+  isFinishedSpawning() {
+    if (this.mode === 'scripted') {
+      return this.scriptedQueue.length === 0;
+    }
+    return this.totalTargets > 0 && this.spawnedCount >= this.totalTargets;
+  }
+
+  /**
+   * Advances spawn timer and places new targets into `targets` when eligible.
+   * @param {number} dt
+   * @param {Array<Target>} targets
+   * @param {{ width: number, height: number, avoid?: Array }} bounds
+   * @returns {Target|null} Newly spawned target, or null
+   */
+  update(dt, targets, { width = 960, height = 540, avoid = [] } = {}) {
+    if (this.isFinishedSpawning()) {
+      return null;
+    }
+
+    const aliveCount = targets.filter((t) => t.isAlive()).length;
+    if (aliveCount >= this.maxConcurrent) {
+      return null;
+    }
+
+    this.spawnTimer -= dt;
+    if (this.spawnTimer > 0) {
+      return null;
+    }
+
+    const scriptedItem =
+      this.scriptedQueue.length > 0 ? this.scriptedQueue.shift() : null;
+
+    if (!scriptedItem && this.mode === 'scripted') {
+      return null;
+    }
+
+    const radius = scriptedItem?.radius ?? this.targetRadius;
+    const allObstacles = [...targets, ...avoid];
+    const pos =
+      scriptedItem &&
+      typeof scriptedItem.x === 'number' &&
+      typeof scriptedItem.y === 'number'
+        ? { x: scriptedItem.x, y: scriptedItem.y }
+        : findNonOverlappingPosition(allObstacles, {
+            radius,
+            width,
+            height,
+            padding: this.minSpacing,
+          });
+
+    const speed = this._resolvePulseSpeed(
+      scriptedItem?.pulseSpeed ?? this.pulseSpeed
+    );
+
+    const target = createTarget({
+      x: pos.x,
+      y: pos.y,
+      radius,
+      lifetime: scriptedItem?.lifetime ?? this.targetLifetime,
+      locked: scriptedItem?.locked ?? false,
+      color: scriptedItem?.color ?? '#ff2bd6',
+      pulse: {
+        speed,
+        phase: scriptedItem?.phase ?? 0,
+        loopMode: scriptedItem?.loopMode ?? this.pulseLoopMode,
+        zoneMin: scriptedItem?.zoneMin ?? 0.38,
+        zoneMax: scriptedItem?.zoneMax ?? 0.62,
+      },
+    });
+
+    targets.push(target);
+    this.spawnedCount += 1;
+    this.spawnTimer = scriptedItem?.nextDelay ?? this.spawnInterval;
+    return target;
+  }
 }
