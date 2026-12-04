@@ -10,14 +10,17 @@ import {
   drawDebugHitboxes,
   drawPauseOverlay,
   drawScoreBreakdown,
+  drawGuidedOverlay,
 } from './ui.js';
 import { Feedback } from './feedback.js';
-import { HIT_RESULTS, TargetSpawner } from './target.js';
+import { HIT_RESULTS, TARGET_STATES, TargetSpawner, tryHit } from './target.js';
+import { pointInCircle } from './sprite.js';
 import { createSwitch } from './switches.js';
 import { getLevelConfig, TOTAL_LEVELS } from './levels.js';
 import {
   initInput,
   wasKeyPressed,
+  wasFirePressed,
   clearJustPressed,
   updatePlayer,
   renderPlayer,
@@ -80,6 +83,9 @@ export const GameState = {
   targetGoal: 8,
 
   // Loop & debug flags
+  guided: false,
+  tutorialStep: 0,
+  guidedTarget: null,
   paused: false,
   showFps: false,
   debugMode: false,
@@ -162,6 +168,8 @@ export function loadLevel(n, { resetScore = n === 1 } = {}) {
   GameState.targetsHit = 0;
   GameState.targets = [];
   GameState.switches = config.switches.map((sw) => createSwitch(sw));
+  GameState.tutorialStep = 0;
+  GameState.guidedTarget = null;
   GameState.elapsedTime = 0;
   GameState.paused = false;
   Feedback.reset();
@@ -174,14 +182,20 @@ export function loadLevel(n, { resetScore = n === 1 } = {}) {
 }
 
 /**
- * Resets run metrics, reloads Level 1, and unpauses the game.
+ * Starts or restarts a full run from Level 1 into PLAYING state.
+ */
+export function startGame() {
+  loadLevel(1, { resetScore: true });
+  setState(STATES.PLAYING);
+}
+
+/**
+ * Resets run metrics, reloads Level 1, and returns to PLAYING (or MENU if on MENU).
  */
 export function restartGame() {
+  const wasMenu = GameState.currentState === STATES.MENU;
   loadLevel(1, { resetScore: true });
-
-  if (GameState.currentState === STATES.PAUSED) {
-    setState(GameState.previousState || STATES.MENU);
-  }
+  setState(wasMenu ? STATES.MENU : STATES.PLAYING);
 }
 
 /**
@@ -338,6 +352,134 @@ function handleGlobalActions() {
 }
 
 /**
+ * Updates Level 1 guided tutorial steps based on player aiming and pulse timing.
+ */
+function updateGuidedTutorial() {
+  if (!GameState.guided || GameState.tutorialStep >= 3) {
+    return;
+  }
+
+  if (!GameState.guidedTarget && GameState.targets.length > 0) {
+    GameState.guidedTarget = GameState.targets[0];
+  }
+
+  const target = GameState.guidedTarget;
+  if (!target || !target.isAlive()) {
+    return;
+  }
+
+  const aimed = pointInCircle(
+    PlayerState.x,
+    PlayerState.y,
+    target.x,
+    target.y,
+    target.radius
+  );
+
+  if (GameState.tutorialStep === 0 && aimed) {
+    GameState.tutorialStep = 1;
+  }
+
+  if (GameState.tutorialStep >= 1) {
+    GameState.tutorialStep = target.pulse.isInZone() ? 2 : 1;
+  }
+}
+
+/**
+ * Handles firing against active targets and updates score, combo, and ammo.
+ */
+function handlePlayerShot() {
+  if (Number.isFinite(GameState.shotsLeft)) {
+    if (GameState.shotsLeft <= 0) {
+      return;
+    }
+    GameState.shotsLeft -= 1;
+  }
+
+  // Find the topmost alive target under the crosshair
+  let hitTarget = null;
+  let shotResult = HIT_RESULTS.MISS;
+
+  for (let i = GameState.targets.length - 1; i >= 0; i -= 1) {
+    const target = GameState.targets[i];
+    if (!target.isAlive() || target.locked) {
+      continue;
+    }
+    if (pointInCircle(PlayerState.x, PlayerState.y, target.x, target.y, target.radius)) {
+      hitTarget = target;
+      shotResult = tryHit(target, PlayerState);
+      break;
+    }
+  }
+
+  applyShotResult(shotResult, PlayerState.x, PlayerState.y, hitTarget);
+
+  if (
+    GameState.guided &&
+    GameState.tutorialStep < 3 &&
+    (shotResult === HIT_RESULTS.PERFECT || shotResult === HIT_RESULTS.GOOD)
+  ) {
+    GameState.tutorialStep = 3;
+  }
+}
+
+/**
+ * Updates active gameplay: timer, spawner, targets, shots, and win/lose checks.
+ * @param {number} dt
+ */
+function updatePlaying(dt) {
+  GameState.timer = Math.max(0, GameState.timer - dt);
+
+  spawner.update(dt, GameState.targets, {
+    width: GameState.width,
+    height: GameState.height,
+    avoid: GameState.switches,
+  });
+
+  updateGuidedTutorial();
+
+  if (PlayerState.justFired) {
+    handlePlayerShot();
+  }
+
+  for (let i = GameState.targets.length - 1; i >= 0; i -= 1) {
+    const target = GameState.targets[i];
+    const wasAlive = target.isAlive();
+    target.update(dt);
+
+    if (wasAlive && target.state === TARGET_STATES.EXPIRED) {
+      GameState.combo = 0;
+      GameState.misses += 1;
+    }
+
+    if (target.done) {
+      GameState.targets.splice(i, 1);
+    }
+  }
+
+  // Win / Level Complete check
+  if (GameState.targetsHit >= GameState.targetGoal) {
+    awardTimeBonus();
+    if (GameState.level < TOTAL_LEVELS) {
+      setState(STATES.LEVEL_COMPLETE);
+    } else {
+      setState(STATES.WIN);
+    }
+    return;
+  }
+
+  // Lose check (time up, too many misses, or out of capped ammo)
+  const outOfAmmo =
+    Number.isFinite(GameState.shotsLeft) &&
+    GameState.shotsLeft <= 0 &&
+    GameState.targetsHit < GameState.targetGoal;
+
+  if (GameState.timer <= 0 || GameState.misses >= GameState.maxMisses || outOfAmmo) {
+    setState(STATES.LOSE);
+  }
+}
+
+/**
  * Updates game simulation state by dt seconds.
  * Skips simulation progression while paused.
  * @param {number} dt - Clamped delta-time in seconds
@@ -353,12 +495,30 @@ export function update(dt) {
   updatePlayer(dt, GameState.width, GameState.height);
   Feedback.update(dt);
 
-  for (let i = GameState.targets.length - 1; i >= 0; i -= 1) {
-    const target = GameState.targets[i];
-    target.update(dt);
-    if (target.done) {
-      GameState.targets.splice(i, 1);
+  if (GameState.currentState === STATES.MENU) {
+    if (wasFirePressed() || wasKeyPressed('Enter')) {
+      startGame();
     }
+    return;
+  }
+
+  if (GameState.currentState === STATES.LEVEL_COMPLETE) {
+    if (wasFirePressed() || wasKeyPressed('Enter')) {
+      loadLevel(GameState.level + 1, { resetScore: false });
+      setState(STATES.PLAYING);
+    }
+    return;
+  }
+
+  if (GameState.currentState === STATES.WIN || GameState.currentState === STATES.LOSE) {
+    if (wasFirePressed() || wasKeyPressed('Enter')) {
+      startGame();
+    }
+    return;
+  }
+
+  if (GameState.currentState === STATES.PLAYING) {
+    updatePlaying(dt);
   }
 }
 
@@ -431,7 +591,7 @@ function drawPlaceholderTitle(ctx, width, height) {
   ctx.shadowBlur = 12;
   ctx.font = '600 18px "Segoe UI", system-ui, sans-serif';
   ctx.fillStyle = '#ff6be6';
-  ctx.fillText(`G0107  •  STATE: ${GameState.currentState}`, cx, cy + 36);
+  ctx.fillText('G0107  •  CLICK OR PRESS SPACE TO START', cx, cy + 36);
 
   ctx.shadowBlur = 0;
   ctx.font = '500 13px "Consolas", "Courier New", monospace';
@@ -459,10 +619,21 @@ export function render(ctx) {
   }
 
   drawArcadeBackground(ctx, width, height);
-  drawPlaceholderTitle(ctx, width, height);
+
+  if (GameState.currentState === STATES.MENU) {
+    drawPlaceholderTitle(ctx, width, height);
+  }
+
+  for (const sw of GameState.switches) {
+    sw.draw(ctx);
+  }
 
   for (const target of GameState.targets) {
     target.draw(ctx);
+  }
+
+  if (GameState.currentState === STATES.PLAYING) {
+    drawGuidedOverlay(ctx, GameState, GameState.guidedTarget);
   }
 
   Feedback.drawWorld(ctx);

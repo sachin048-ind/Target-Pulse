@@ -419,5 +419,94 @@ export function drawScoreBreakdown(
   ctx.fillStyle = '#00ff9d';
   ctx.fillText(String(breakdown.totalScore), panelX + panelW - 34, rowY + 26);
 
+  // Action hint below breakdown
+  ctx.textAlign = 'center';
+  ctx.shadowBlur = 0;
+  ctx.font = '600 13px "Consolas", "Courier New", monospace';
+  ctx.fillStyle = 'rgba(200, 235, 255, 0.85)';
+  const actionHint =
+    title.includes('COMPLETE')
+      ? 'Press [SPACE] or Click for Next Level   •   [R] Restart'
+      : 'Press [SPACE] or [R] to Play Again';
+  ctx.fillText(actionHint, width / 2, panelY + panelH + 26);
+
+  ctx.restore();
+}
+
+/**
+ * Draws the Level 1 guided step-by-step overlay and a pulsing arrow
+ * pointing at the first target until the player completes the guided hit.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {object} state - GameState
+ * @param {import('./target.js').Target|null} firstTarget
+ */
+export function drawGuidedOverlay(ctx, state, firstTarget) {
+  if (!state.guided || state.tutorialStep >= 3) {
+    return;
+  }
+
+  const steps = [
+    {
+      text: 'STEP 1/3: Aim at the target & watch the pulsing ring',
+      color: '#00f5ff',
+    },
+    {
+      text: 'STEP 2/3: Wait until the ring enters the glowing green zone',
+      color: '#ffaa00',
+    },
+    {
+      text: 'STEP 3/3: CLICK NOW!',
+      color: '#00ff9d',
+    },
+  ];
+
+  const activeStep = steps[state.tutorialStep] || steps[0];
+  const bannerW = 540;
+  const bannerH = 38;
+  const bannerX = (state.width - bannerW) / 2;
+  const bannerY = 82;
+
+  ctx.save();
+
+  // Step-by-step instruction pill
+  ctx.fillStyle = 'rgba(6, 11, 26, 0.88)';
+  ctx.strokeStyle = activeStep.color;
+  ctx.lineWidth = 1.6;
+  ctx.shadowColor = activeStep.color;
+  ctx.shadowBlur = 12;
+  ctx.beginPath();
+  ctx.roundRect(bannerX, bannerY, bannerW, bannerH, 8);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.shadowBlur = 0;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 14px "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = activeStep.color;
+  ctx.fillText(activeStep.text, state.width / 2, bannerY + bannerH / 2);
+
+  // Pulsing arrow above the first target
+  if (firstTarget && firstTarget.isAlive()) {
+    const bob = Math.sin(state.elapsedTime * 6) * 6;
+    const tipY = firstTarget.y - firstTarget.radius - 18 + bob;
+    const ax = firstTarget.x;
+    const arrowColor = state.tutorialStep === 2 ? '#00ff9d' : '#00f5ff';
+
+    ctx.shadowColor = arrowColor;
+    ctx.shadowBlur = 14;
+    ctx.fillStyle = arrowColor;
+    ctx.beginPath();
+    ctx.moveTo(ax, tipY);
+    ctx.lineTo(ax - 10, tipY - 14);
+    ctx.lineTo(ax - 4, tipY - 14);
+    ctx.lineTo(ax - 4, tipY - 26);
+    ctx.lineTo(ax + 4, tipY - 26);
+    ctx.lineTo(ax + 4, tipY - 14);
+    ctx.lineTo(ax + 10, tipY - 14);
+    ctx.closePath();
+    ctx.fill();
+  }
+
   ctx.restore();
 }
