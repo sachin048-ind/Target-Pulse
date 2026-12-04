@@ -4,7 +4,12 @@
  * with delta-time, input integration (aim/fire/pause/restart/FPS), and rendering.
  */
 
-import { drawDebugFPS, drawDebugHitboxes, drawPauseOverlay } from './ui.js';
+import {
+  drawHUD,
+  drawDebugFPS,
+  drawDebugHitboxes,
+  drawPauseOverlay,
+} from './ui.js';
 import { Feedback } from './feedback.js';
 import {
   initInput,
@@ -47,12 +52,15 @@ export const GameState = {
 
   // Core gameplay metrics
   score: 0,
-  timer: 0,
+  timer: 45,
   level: 1,
-  shotsLeft: 0,
+  shotsLeft: Infinity,
+  maxShots: 0,
   misses: 0,
+  maxMisses: 5,
   combo: 0,
   targetsHit: 0,
+  targetGoal: 8,
 
   // Loop & debug flags
   paused: false,
@@ -327,6 +335,15 @@ export function render(ctx) {
   ctx.restore();
 
   Feedback.drawScreenFlash(ctx, width, height);
+
+  if (
+    GameState.currentState === STATES.PLAYING ||
+    GameState.currentState === STATES.TUTORIAL ||
+    GameState.currentState === STATES.PAUSED ||
+    GameState.currentState === STATES.LEVEL_COMPLETE
+  ) {
+    drawHUD(ctx, GameState);
+  }
 
   if (GameState.currentState === STATES.PAUSED) {
     drawPauseOverlay(ctx, width, height);
