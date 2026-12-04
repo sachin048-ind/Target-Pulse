@@ -1,8 +1,11 @@
 /**
  * ui.js
  * HUD (score, level, countdown timer, shots/ammo, misses allowed, combo meter,
- * target-goal progress bar), debug overlays, and pause banner.
+ * target-goal progress bar), clickable Restart / Next Level buttons,
+ * win/lose score breakdowns, guided overlay, and debug overlays.
  */
+
+import { pointInAABB } from './sprite.js';
 
 /**
  * Formats seconds as MM:SS (or SS.ds when under 10 seconds).
@@ -358,13 +361,138 @@ export function drawDebugHitboxes(ctx, { player, targets = [], switches = [] } =
 }
 
 /**
- * Draws the final score breakdown panel for LEVEL_COMPLETE, WIN, or LOSE states.
+ * Returns the bounding box of the in-game Restart button (bottom-right).
+ * @param {number} width
+ * @param {number} height
+ * @returns {{ id: string, label: string, x: number, y: number, w: number, h: number, left: number, right: number, top: number, bottom: number }}
+ */
+export function getInGameRestartButton(width, height) {
+  const w = 104;
+  const h = 30;
+  const x = width - w - 18;
+  const y = height - h - 14;
+  return {
+    id: 'restart',
+    label: 'RESTART [R]',
+    x,
+    y,
+    w,
+    h,
+    left: x,
+    right: x + w,
+    top: y,
+    bottom: y + h,
+  };
+}
+
+/**
+ * Draws the clickable in-game Restart button.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} width
+ * @param {number} height
+ * @param {number} mouseX
+ * @param {number} mouseY
+ */
+export function drawInGameRestartButton(ctx, width, height, mouseX, mouseY) {
+  const btn = getInGameRestartButton(width, height);
+  const hovered = pointInAABB(mouseX, mouseY, btn);
+
+  ctx.save();
+  ctx.fillStyle = hovered ? 'rgba(0, 245, 255, 0.22)' : 'rgba(6, 10, 24, 0.84)';
+  ctx.strokeStyle = hovered ? '#00f5ff' : 'rgba(0, 245, 255, 0.5)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.roundRect(btn.x, btn.y, btn.w, btn.h, 6);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 11px "Consolas", "Courier New", monospace';
+  ctx.fillStyle = hovered ? '#ffffff' : '#00f5ff';
+  ctx.fillText(btn.label, btn.x + btn.w / 2, btn.y + btn.h / 2);
+  ctx.restore();
+}
+
+/**
+ * Returns clickable button definitions for LEVEL_COMPLETE, WIN, and LOSE screens.
+ * @param {number} width
+ * @param {number} height
+ * @param {string} currentState
+ * @returns {Array<{ id: 'next'|'restart', label: string, color: string, x: number, y: number, w: number, h: number, left: number, right: number, top: number, bottom: number }>}
+ */
+export function getEndScreenButtons(width, height, currentState) {
+  const panelH = 304;
+  const panelY = (height - panelH) / 2 + 10;
+  const btnY = panelY + panelH + 16;
+  const btnH = 38;
+
+  if (currentState === 'LEVEL_COMPLETE') {
+    const w = 168;
+    const gap = 16;
+    const startX = width / 2 - (w * 2 + gap) / 2;
+    return [
+      {
+        id: 'next',
+        label: 'NEXT LEVEL',
+        color: '#00ff9d',
+        x: startX,
+        y: btnY,
+        w,
+        h: btnH,
+        left: startX,
+        right: startX + w,
+        top: btnY,
+        bottom: btnY + btnH,
+      },
+      {
+        id: 'restart',
+        label: 'RESTART',
+        color: '#00f5ff',
+        x: startX + w + gap,
+        y: btnY,
+        w,
+        h: btnH,
+        left: startX + w + gap,
+        right: startX + w * 2 + gap,
+        top: btnY,
+        bottom: btnY + btnH,
+      },
+    ];
+  }
+
+  const w = 190;
+  const x = width / 2 - w / 2;
+  return [
+    {
+      id: 'restart',
+      label: currentState === 'WIN' ? 'PLAY AGAIN' : 'RESTART',
+      color: currentState === 'WIN' ? '#00ff9d' : '#ff3b5c',
+      x,
+      y: btnY,
+      w,
+      h: btnH,
+      left: x,
+      right: x + w,
+      top: btnY,
+      bottom: btnY + btnH,
+    },
+  ];
+}
+
+/**
+ * Draws the final score breakdown panel and clickable Restart / Next Level buttons
+ * for LEVEL_COMPLETE, WIN, or LOSE states.
  * @param {CanvasRenderingContext2D} ctx
  * @param {number} width
  * @param {number} height
  * @param {object} breakdown
  * @param {string} [title='SCORE BREAKDOWN']
  * @param {string} [accentColor='#00f5ff']
+ * @param {string} [subtitle='']
+ * @param {string} [currentState='WIN']
+ * @param {number} [mouseX=-1]
+ * @param {number} [mouseY=-1]
  */
 export function drawScoreBreakdown(
   ctx,
@@ -373,12 +501,15 @@ export function drawScoreBreakdown(
   breakdown,
   title = 'SCORE BREAKDOWN',
   accentColor = '#00f5ff',
-  subtitle = ''
+  subtitle = '',
+  currentState = 'WIN',
+  mouseX = -1,
+  mouseY = -1
 ) {
-  const panelW = 380;
-  const panelH = 290;
+  const panelW = 390;
+  const panelH = 304;
   const panelX = (width - panelW) / 2;
-  const panelY = (height - panelH) / 2 + 12;
+  const panelY = (height - panelH) / 2 + 10;
 
   ctx.save();
 
@@ -460,16 +591,29 @@ export function drawScoreBreakdown(
   ctx.fillStyle = '#00ff9d';
   ctx.fillText(String(breakdown.totalScore), panelX + panelW - 34, rowY + 26);
 
-  // Action hint below breakdown
-  ctx.textAlign = 'center';
-  ctx.shadowBlur = 0;
-  ctx.font = '600 13px "Consolas", "Courier New", monospace';
-  ctx.fillStyle = 'rgba(200, 235, 255, 0.85)';
-  const actionHint =
-    title.includes('COMPLETE')
-      ? 'Press [SPACE] or Click for Next Level   •   [R] Restart'
-      : 'Press [SPACE] or [R] to Play Again';
-  ctx.fillText(actionHint, width / 2, panelY + panelH + 26);
+  // Interactive Restart / Next Level buttons
+  const buttons = getEndScreenButtons(width, height, currentState);
+  for (const btn of buttons) {
+    const hovered = pointInAABB(mouseX, mouseY, btn);
+    ctx.save();
+    ctx.fillStyle = hovered ? `${btn.color}33` : 'rgba(8, 14, 32, 0.92)';
+    ctx.strokeStyle = btn.color;
+    ctx.lineWidth = hovered ? 2.4 : 1.8;
+    ctx.shadowColor = btn.color;
+    ctx.shadowBlur = hovered ? 16 : 8;
+    ctx.beginPath();
+    ctx.roundRect(btn.x, btn.y, btn.w, btn.h, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.shadowBlur = 0;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 14px "Segoe UI", system-ui, sans-serif';
+    ctx.fillStyle = hovered ? '#ffffff' : btn.color;
+    ctx.fillText(btn.label, btn.x + btn.w / 2, btn.y + btn.h / 2);
+    ctx.restore();
+  }
 
   ctx.restore();
 }

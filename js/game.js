@@ -12,10 +12,13 @@ import {
   drawScoreBreakdown,
   drawGuidedOverlay,
   drawLevelBanner,
+  getEndScreenButtons,
+  getInGameRestartButton,
+  drawInGameRestartButton,
 } from './ui.js';
 import { Feedback } from './feedback.js';
 import { HIT_RESULTS, TARGET_STATES, TargetSpawner, tryHit } from './target.js';
-import { pointInCircle } from './sprite.js';
+import { pointInCircle, pointInAABB } from './sprite.js';
 import { createSwitch } from './switches.js';
 import { getLevelConfig, TOTAL_LEVELS } from './levels.js';
 import {
@@ -477,6 +480,11 @@ function updatePlaying(dt) {
   updateGuidedTutorial();
 
   if (PlayerState.justFired) {
+    const restartBtn = getInGameRestartButton(GameState.width, GameState.height);
+    if (pointInAABB(PlayerState.x, PlayerState.y, restartBtn)) {
+      startGame();
+      return;
+    }
     handlePlayerShot();
   }
 
@@ -557,7 +565,27 @@ export function update(dt) {
   }
 
   if (GameState.currentState === STATES.LEVEL_COMPLETE) {
-    if (wasFirePressed() || wasKeyPressed('Enter')) {
+    if (wasFirePressed()) {
+      const buttons = getEndScreenButtons(
+        GameState.width,
+        GameState.height,
+        STATES.LEVEL_COMPLETE
+      );
+      const clickedRestart = buttons.find(
+        (b) => b.id === 'restart' && pointInAABB(PlayerState.x, PlayerState.y, b)
+      );
+      if (clickedRestart) {
+        startGame();
+        return;
+      }
+      const clickedNext = buttons.find(
+        (b) => b.id === 'next' && pointInAABB(PlayerState.x, PlayerState.y, b)
+      );
+      if (clickedNext || wasKeyPressed('Space')) {
+        loadLevel(GameState.level + 1, { resetScore: false });
+        setState(STATES.PLAYING);
+      }
+    } else if (wasKeyPressed('Enter')) {
       loadLevel(GameState.level + 1, { resetScore: false });
       setState(STATES.PLAYING);
     }
@@ -565,8 +593,19 @@ export function update(dt) {
   }
 
   if (GameState.currentState === STATES.WIN || GameState.currentState === STATES.LOSE) {
-    if (wasFirePressed() || wasKeyPressed('Enter')) {
+    if (wasKeyPressed('Enter') || wasKeyPressed('Space')) {
       startGame();
+      return;
+    }
+    if (wasFirePressed()) {
+      const buttons = getEndScreenButtons(
+        GameState.width,
+        GameState.height,
+        GameState.currentState
+      );
+      if (buttons.some((b) => pointInAABB(PlayerState.x, PlayerState.y, b))) {
+        startGame();
+      }
     }
     return;
   }
@@ -716,6 +755,10 @@ export function render(ctx) {
     drawHUD(ctx, GameState);
   }
 
+  if (GameState.currentState === STATES.PLAYING) {
+    drawInGameRestartButton(ctx, width, height, PlayerState.x, PlayerState.y);
+  }
+
   if (
     GameState.currentState === STATES.LEVEL_COMPLETE ||
     GameState.currentState === STATES.WIN ||
@@ -727,6 +770,12 @@ export function render(ctx) {
         : GameState.currentState === STATES.LOSE
           ? 'GAME OVER'
           : `LEVEL ${GameState.level} COMPLETE`;
+    const subtitle =
+      GameState.currentState === STATES.WIN
+        ? 'BOTH LEVELS CLEARED'
+        : GameState.currentState === STATES.LOSE
+          ? GameState.loseReason
+          : `${GameState.levelName.toUpperCase()} CLEARED`;
     const accent =
       GameState.currentState === STATES.WIN
         ? '#00ff9d'
@@ -740,13 +789,19 @@ export function render(ctx) {
       getScoreBreakdown(),
       title,
       accent,
-      GameState.currentState === STATES.LOSE ? GameState.loseReason : ''
+      subtitle,
+      GameState.currentState,
+      PlayerState.x,
+      PlayerState.y
     );
   }
 
   if (GameState.currentState === STATES.PAUSED) {
     drawPauseOverlay(ctx, width, height);
   }
+
+  // Keep crosshair visible on top of overlays/menus so buttons are easy to click
+  renderPlayer(ctx);
 
   if (GameState.showFps) {
     drawDebugFPS(ctx, GameState);
