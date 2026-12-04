@@ -1,14 +1,185 @@
 /**
  * game.js
- * Central game-state object and Phase 1 canvas rendering (dark neon arcade
- * background + placeholder title).
+ * Central GameState object, state machine (setState), requestAnimationFrame loop
+ * with delta-time, input integration (aim/fire/pause/restart/FPS), and rendering.
  */
 
-export const gameState = {
+import { drawDebugFPS, drawPauseOverlay } from './ui.js';
+import {
+  initInput,
+  wasKeyPressed,
+  clearJustPressed,
+  updatePlayer,
+  renderPlayer,
+} from './player.js';
+
+const MAX_DT_SECONDS = 0.1;
+const FPS_SAMPLE_INTERVAL = 0.25;
+
+/**
+ * Valid game states for Target Pulse.
+ */
+export const STATES = Object.freeze({
+  MENU: 'MENU',
+  TUTORIAL: 'TUTORIAL',
+  PLAYING: 'PLAYING',
+  PAUSED: 'PAUSED',
+  LEVEL_COMPLETE: 'LEVEL_COMPLETE',
+  WIN: 'WIN',
+  LOSE: 'LOSE',
+});
+
+const VALID_STATE_SET = new Set(Object.values(STATES));
+
+/**
+ * Central game-state object storing all run metrics, level/timer data,
+ * loop timing, and state machine status.
+ */
+export const GameState = {
   width: 960,
   height: 540,
-  status: 'title', // Placeholder state for Phase 1
+
+  // State machine
+  currentState: STATES.MENU,
+  previousState: null,
+
+  // Core gameplay metrics
+  score: 0,
+  timer: 0,
+  level: 1,
+  shotsLeft: 0,
+  misses: 0,
+  combo: 0,
+  targetsHit: 0,
+
+  // Loop & debug flags
+  paused: false,
+  showFps: false,
+  elapsedTime: 0,
+  lastDt: 0,
+  fps: 0,
+  _fpsFrames: 0,
+  _fpsAccumulator: 0,
+  _lastTimestamp: 0,
+  _rafId: null,
 };
+
+/**
+ * Transitions GameState to a new valid state.
+ * Preserves previousState when entering PAUSED so resuming restores it.
+ * @param {string} nextState - One of STATES.*
+ * @returns {string} The active state after transition
+ */
+export function setState(nextState) {
+  if (!VALID_STATE_SET.has(nextState)) {
+    throw new Error(`Invalid GameState transition target: "${nextState}"`);
+  }
+
+  if (nextState === GameState.currentState) {
+    return GameState.currentState;
+  }
+
+  if (nextState === STATES.PAUSED) {
+    GameState.previousState = GameState.currentState;
+    GameState.paused = true;
+  } else {
+    if (GameState.currentState === STATES.PAUSED) {
+      GameState.paused = false;
+    }
+    GameState.previousState = GameState.currentState;
+  }
+
+  GameState.currentState = nextState;
+  return GameState.currentState;
+}
+
+/**
+ * Resets run metrics and unpauses the game.
+ */
+export function restartGame() {
+  GameState.score = 0;
+  GameState.timer = 0;
+  GameState.level = 1;
+  GameState.shotsLeft = 0;
+  GameState.misses = 0;
+  GameState.combo = 0;
+  GameState.targetsHit = 0;
+  GameState.elapsedTime = 0;
+  GameState.paused = false;
+
+  if (GameState.currentState === STATES.PAUSED) {
+    setState(GameState.previousState || STATES.MENU);
+  }
+}
+
+/**
+ * Toggles between PAUSED and the previous active state.
+ * @returns {boolean} New paused state
+ */
+export function togglePause() {
+  if (GameState.currentState === STATES.PAUSED) {
+    setState(GameState.previousState || STATES.MENU);
+  } else {
+    setState(STATES.PAUSED);
+  }
+  return GameState.paused;
+}
+
+/**
+ * Toggles the debug FPS counter visibility.
+ * @returns {boolean} New showFps state
+ */
+export function toggleFps() {
+  GameState.showFps = !GameState.showFps;
+  return GameState.showFps;
+}
+
+/**
+ * Updates smoothed FPS metrics using raw frame delta-time.
+ * @param {number} dt - Frame delta in seconds
+ */
+function updateFpsMetrics(dt) {
+  GameState.lastDt = dt;
+  GameState._fpsFrames += 1;
+  GameState._fpsAccumulator += dt;
+
+  if (GameState._fpsAccumulator >= FPS_SAMPLE_INTERVAL) {
+    GameState.fps = Math.round(GameState._fpsFrames / GameState._fpsAccumulator);
+    GameState._fpsFrames = 0;
+    GameState._fpsAccumulator = 0;
+  }
+}
+
+/**
+ * Processes global "just pressed" actions that work regardless of pause state.
+ */
+function handleGlobalActions() {
+  if (wasKeyPressed('KeyP')) {
+    togglePause();
+  }
+  if (wasKeyPressed('KeyR')) {
+    restartGame();
+  }
+  if (wasKeyPressed('KeyF')) {
+    toggleFps();
+  }
+}
+
+/**
+ * Updates game simulation state by dt seconds.
+ * Skips simulation progression while paused.
+ * @param {number} dt - Clamped delta-time in seconds
+ */
+export function update(dt) {
+  handleGlobalActions();
+
+  if (GameState.paused || GameState.currentState === STATES.PAUSED) {
+    return;
+  }
+
+  GameState.elapsedTime += dt;
+  updatePlayer(dt, GameState.width, GameState.height);
+}
 
 /**
  * Draws the dark neon arcade background grid and subtle vignette.
@@ -17,7 +188,6 @@ export const gameState = {
  * @param {number} height
  */
 function drawArcadeBackground(ctx, width, height) {
-  // Deep dark base fill
   const bgGradient = ctx.createRadialGradient(
     width * 0.5,
     height * 0.45,
@@ -33,7 +203,6 @@ function drawArcadeBackground(ctx, width, height) {
   ctx.fillStyle = bgGradient;
   ctx.fillRect(0, 0, width, height);
 
-  // Subtle neon grid
   const gridSize = 40;
   ctx.save();
   ctx.strokeStyle = 'rgba(0, 245, 255, 0.07)';
@@ -50,7 +219,6 @@ function drawArcadeBackground(ctx, width, height) {
   }
   ctx.stroke();
 
-  // Inner arcade frame accent
   ctx.strokeStyle = 'rgba(255, 43, 214, 0.25)';
   ctx.lineWidth = 2;
   ctx.strokeRect(14, 14, width - 28, height - 28);
@@ -58,7 +226,7 @@ function drawArcadeBackground(ctx, width, height) {
 }
 
 /**
- * Draws the placeholder title centered on the canvas.
+ * Draws the placeholder title and current state indicator.
  * @param {CanvasRenderingContext2D} ctx
  * @param {number} width
  * @param {number} height
@@ -66,45 +234,100 @@ function drawArcadeBackground(ctx, width, height) {
 function drawPlaceholderTitle(ctx, width, height) {
   const cx = width / 2;
   const cy = height / 2;
+  const pulse = 0.5 + 0.5 * Math.sin(GameState.elapsedTime * 3);
 
   ctx.save();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
-  // Neon outer glow title
   ctx.font = 'bold 64px "Segoe UI", system-ui, sans-serif';
   ctx.shadowColor = '#00f5ff';
-  ctx.shadowBlur = 24;
+  ctx.shadowBlur = 16 + pulse * 14;
   ctx.fillStyle = '#e8fbff';
   ctx.fillText('TARGET PULSE', cx, cy - 18);
 
-  // Subtitle / game code
   ctx.shadowColor = '#ff2bd6';
   ctx.shadowBlur = 12;
   ctx.font = '600 18px "Segoe UI", system-ui, sans-serif';
   ctx.fillStyle = '#ff6be6';
-  ctx.fillText('G0107  •  NEON ARCADE PROTOTYPE', cx, cy + 36);
+  ctx.fillText(`G0107  •  STATE: ${GameState.currentState}`, cx, cy + 36);
+
+  ctx.shadowBlur = 0;
+  ctx.font = '500 13px "Consolas", "Courier New", monospace';
+  ctx.fillStyle = 'rgba(180, 225, 255, 0.65)';
+  ctx.fillText(
+    'Mouse / Arrows + Space: Aim & Fire   •   [P] Pause   •   [R] Restart   •   [F] FPS',
+    cx,
+    height - 34
+  );
 
   ctx.restore();
 }
 
 /**
- * Renders the current Phase 1 frame.
+ * Renders the current frame to the canvas.
  * @param {CanvasRenderingContext2D} ctx
  */
 export function render(ctx) {
-  const { width, height } = gameState;
+  const { width, height } = GameState;
   drawArcadeBackground(ctx, width, height);
   drawPlaceholderTitle(ctx, width, height);
+  renderPlayer(ctx);
+
+  if (GameState.currentState === STATES.PAUSED) {
+    drawPauseOverlay(ctx, width, height);
+  }
+
+  if (GameState.showFps) {
+    drawDebugFPS(ctx, GameState);
+  }
 }
 
 /**
- * Initializes the game canvas and renders the initial Phase 1 screen.
+ * Starts the requestAnimationFrame loop.
+ * @param {CanvasRenderingContext2D} ctx
+ */
+function startLoop(ctx) {
+  if (GameState._rafId !== null) {
+    cancelAnimationFrame(GameState._rafId);
+  }
+
+  GameState._lastTimestamp = performance.now();
+
+  const frame = (timestamp) => {
+    const rawDt = (timestamp - GameState._lastTimestamp) / 1000;
+    GameState._lastTimestamp = timestamp;
+
+    const dt = Math.min(Math.max(rawDt, 0), MAX_DT_SECONDS);
+
+    updateFpsMetrics(dt);
+    update(dt);
+    render(ctx);
+    clearJustPressed();
+
+    GameState._rafId = requestAnimationFrame(frame);
+  };
+
+  gameLoopInit(ctx, frame);
+}
+
+/**
+ * Schedules the first animation frame.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {FrameRequestCallback} frame
+ */
+function gameLoopInit(ctx, frame) {
+  GameState._rafId = requestAnimationFrame(frame);
+}
+
+/**
+ * Initializes the game canvas, input manager, and main animation loop.
  * @param {HTMLCanvasElement} canvas
  * @param {CanvasRenderingContext2D} ctx
  */
 export function initGame(canvas, ctx) {
-  gameState.width = canvas.width;
-  gameState.height = canvas.height;
-  render(ctx);
+  GameState.width = canvas.width;
+  GameState.height = canvas.height;
+  initInput(canvas);
+  startLoop(ctx);
 }
