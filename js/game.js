@@ -5,6 +5,7 @@
  */
 
 import { drawDebugFPS, drawDebugHitboxes, drawPauseOverlay } from './ui.js';
+import { Feedback } from './feedback.js';
 import {
   initInput,
   wasKeyPressed,
@@ -108,8 +109,11 @@ export function restartGame() {
   GameState.misses = 0;
   GameState.combo = 0;
   GameState.targetsHit = 0;
+  GameState.targets = [];
+  GameState.switches = [];
   GameState.elapsedTime = 0;
   GameState.paused = false;
+  Feedback.reset();
 
   if (GameState.currentState === STATES.PAUSED) {
     setState(GameState.previousState || STATES.MENU);
@@ -195,6 +199,15 @@ export function update(dt) {
 
   GameState.elapsedTime += dt;
   updatePlayer(dt, GameState.width, GameState.height);
+  Feedback.update(dt);
+
+  for (let i = GameState.targets.length - 1; i >= 0; i -= 1) {
+    const target = GameState.targets[i];
+    target.update(dt);
+    if (target.done) {
+      GameState.targets.splice(i, 1);
+    }
+  }
 }
 
 /**
@@ -286,8 +299,21 @@ function drawPlaceholderTitle(ctx, width, height) {
  */
 export function render(ctx) {
   const { width, height } = GameState;
+  const { dx, dy } = Feedback.getShakeOffset();
+
+  ctx.save();
+  if (dx !== 0 || dy !== 0) {
+    ctx.translate(dx, dy);
+  }
+
   drawArcadeBackground(ctx, width, height);
   drawPlaceholderTitle(ctx, width, height);
+
+  for (const target of GameState.targets) {
+    target.draw(ctx);
+  }
+
+  Feedback.drawWorld(ctx);
   renderPlayer(ctx);
 
   if (GameState.debugMode) {
@@ -297,6 +323,10 @@ export function render(ctx) {
       switches: GameState.switches,
     });
   }
+
+  ctx.restore();
+
+  Feedback.drawScreenFlash(ctx, width, height);
 
   if (GameState.currentState === STATES.PAUSED) {
     drawPauseOverlay(ctx, width, height);
