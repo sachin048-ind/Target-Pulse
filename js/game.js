@@ -12,6 +12,10 @@ import {
   drawScoreBreakdown,
   drawGuidedOverlay,
   drawLevelBanner,
+  drawMenuScreen,
+  getMenuButtons,
+  drawInstructionsScreen,
+  getInstructionsButtons,
   getEndScreenButtons,
   getInGameRestartButton,
   drawInGameRestartButton,
@@ -87,6 +91,9 @@ export const GameState = {
   perfectHits: 0,
   goodHits: 0,
   targetGoal: 8,
+
+  // Snapshot at start of current level so Restart cleanly resets only this level
+  _levelStartSnapshot: null,
 
   // Loop & debug flags
   guided: false,
@@ -170,6 +177,15 @@ export function loadLevel(n, { resetScore = n === 1 } = {}) {
     GameState.maxCombo = 0;
   }
 
+  GameState._levelStartSnapshot = {
+    score: GameState.score,
+    hitScore: GameState.hitScore,
+    timeBonus: GameState.timeBonus,
+    perfectHits: GameState.perfectHits,
+    goodHits: GameState.goodHits,
+    maxCombo: GameState.maxCombo,
+  };
+
   GameState.misses = 0;
   GameState.combo = 0;
   GameState.targetsHit = 0;
@@ -180,6 +196,9 @@ export function loadLevel(n, { resetScore = n === 1 } = {}) {
   GameState.loseReason = '';
   GameState.elapsedTime = 0;
   GameState.paused = false;
+  PlayerState.cooldownTimer = 0;
+  PlayerState.fireFlashTimer = 0;
+  PlayerState.recoil = 0;
   Feedback.reset();
 
   spawner.reset({
@@ -198,12 +217,38 @@ export function startGame() {
 }
 
 /**
- * Resets run metrics, reloads Level 1, and returns to PLAYING (or MENU if on MENU).
+ * Cleanly restarts the current level (restoring pre-level score snapshot,
+ * clearing all targets, switches, timers, and feedback) with no leftover state.
+ */
+export function restartCurrentLevel() {
+  if (GameState.currentState === STATES.MENU || GameState.currentState === STATES.TUTORIAL) {
+    return;
+  }
+
+  if (GameState.currentState === STATES.WIN) {
+    startGame();
+    return;
+  }
+
+  const snap = GameState._levelStartSnapshot;
+  if (snap) {
+    GameState.score = snap.score;
+    GameState.hitScore = snap.hitScore;
+    GameState.timeBonus = snap.timeBonus;
+    GameState.perfectHits = snap.perfectHits;
+    GameState.goodHits = snap.goodHits;
+    GameState.maxCombo = snap.maxCombo;
+  }
+
+  loadLevel(GameState.level, { resetScore: GameState.level === 1 });
+  setState(STATES.PLAYING);
+}
+
+/**
+ * Alias kept for backward compatibility.
  */
 export function restartGame() {
-  const wasMenu = GameState.currentState === STATES.MENU;
-  loadLevel(1, { resetScore: true });
-  setState(wasMenu ? STATES.MENU : STATES.PLAYING);
+  restartCurrentLevel();
 }
 
 /**
@@ -482,7 +527,7 @@ function updatePlaying(dt) {
   if (PlayerState.justFired) {
     const restartBtn = getInGameRestartButton(GameState.width, GameState.height);
     if (pointInAABB(PlayerState.x, PlayerState.y, restartBtn)) {
-      startGame();
+      restartCurrentLevel();
       return;
     }
     handlePlayerShot();
@@ -558,8 +603,53 @@ export function update(dt) {
   Feedback.update(dt);
 
   if (GameState.currentState === STATES.MENU) {
-    if (wasFirePressed() || wasKeyPressed('Enter')) {
+    if (wasKeyPressed('KeyI')) {
+      setState(STATES.TUTORIAL);
+      return;
+    }
+    if (wasKeyPressed('Enter') || wasKeyPressed('Space')) {
       startGame();
+      return;
+    }
+    if (wasFirePressed()) {
+      const buttons = getMenuButtons(GameState.width, GameState.height);
+      const clickedPlay = buttons.find(
+        (b) => b.id === 'play' && pointInAABB(PlayerState.x, PlayerState.y, b)
+      );
+      const clickedInstructions = buttons.find(
+        (b) => b.id === 'instructions' && pointInAABB(PlayerState.x, PlayerState.y, b)
+      );
+      if (clickedPlay) {
+        startGame();
+      } else if (clickedInstructions) {
+        setState(STATES.TUTORIAL);
+      }
+    }
+    return;
+  }
+
+  if (GameState.currentState === STATES.TUTORIAL) {
+    if (wasKeyPressed('Escape')) {
+      setState(STATES.MENU);
+      return;
+    }
+    if (wasKeyPressed('Enter') || wasKeyPressed('Space')) {
+      startGame();
+      return;
+    }
+    if (wasFirePressed()) {
+      const buttons = getInstructionsButtons(GameState.width, GameState.height);
+      const clickedPlay = buttons.find(
+        (b) => b.id === 'play' && pointInAABB(PlayerState.x, PlayerState.y, b)
+      );
+      const clickedMenu = buttons.find(
+        (b) => b.id === 'menu' && pointInAABB(PlayerState.x, PlayerState.y, b)
+      );
+      if (clickedPlay) {
+        startGame();
+      } else if (clickedMenu) {
+        setState(STATES.MENU);
+      }
     }
     return;
   }
@@ -575,7 +665,7 @@ export function update(dt) {
         (b) => b.id === 'restart' && pointInAABB(PlayerState.x, PlayerState.y, b)
       );
       if (clickedRestart) {
-        startGame();
+        restartCurrentLevel();
         return;
       }
       const clickedNext = buttons.find(
@@ -594,7 +684,11 @@ export function update(dt) {
 
   if (GameState.currentState === STATES.WIN || GameState.currentState === STATES.LOSE) {
     if (wasKeyPressed('Enter') || wasKeyPressed('Space')) {
-      startGame();
+      if (GameState.currentState === STATES.LOSE) {
+        restartCurrentLevel();
+      } else {
+        startGame();
+      }
       return;
     }
     if (wasFirePressed()) {
@@ -604,7 +698,11 @@ export function update(dt) {
         GameState.currentState
       );
       if (buttons.some((b) => pointInAABB(PlayerState.x, PlayerState.y, b))) {
-        startGame();
+        if (GameState.currentState === STATES.LOSE) {
+          restartCurrentLevel();
+        } else {
+          startGame();
+        }
       }
     }
     return;
@@ -714,7 +812,9 @@ export function render(ctx) {
   drawArcadeBackground(ctx, width, height);
 
   if (GameState.currentState === STATES.MENU) {
-    drawPlaceholderTitle(ctx, width, height);
+    drawMenuScreen(ctx, width, height, GameState.elapsedTime, PlayerState.x, PlayerState.y);
+  } else if (GameState.currentState === STATES.TUTORIAL) {
+    drawInstructionsScreen(ctx, width, height, PlayerState.x, PlayerState.y);
   }
 
   for (const sw of GameState.switches) {

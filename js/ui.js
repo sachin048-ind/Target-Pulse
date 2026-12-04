@@ -736,3 +736,233 @@ export function drawLevelBanner(ctx, state) {
   );
   ctx.restore();
 }
+
+/**
+ * Returns clickable button definitions for the MENU screen.
+ * @param {number} width
+ * @param {number} height
+ * @returns {Array<{ id: 'play'|'instructions', label: string, color: string, x: number, y: number, w: number, h: number, left: number, right: number, top: number, bottom: number }>}
+ */
+export function getMenuButtons(width, height) {
+  const w = 188;
+  const h = 42;
+  const gap = 18;
+  const startX = width / 2 - (w * 2 + gap) / 2;
+  const y = height / 2 + 78;
+
+  return [
+    {
+      id: 'play',
+      label: 'PLAY LEVEL 1',
+      color: '#00ff9d',
+      x: startX,
+      y,
+      w,
+      h,
+      left: startX,
+      right: startX + w,
+      top: y,
+      bottom: y + h,
+    },
+    {
+      id: 'instructions',
+      label: 'INSTRUCTIONS',
+      color: '#00f5ff',
+      x: startX + w + gap,
+      y,
+      w,
+      h,
+      left: startX + w + gap,
+      right: startX + w * 2 + gap,
+      top: y,
+      bottom: y + h,
+    },
+  ];
+}
+
+/**
+ * Draws the main MENU screen with animated title and clickable PLAY / INSTRUCTIONS buttons.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} width
+ * @param {number} height
+ * @param {number} elapsedTime
+ * @param {number} mouseX
+ * @param {number} mouseY
+ */
+export function drawMenuScreen(ctx, width, height, elapsedTime, mouseX, mouseY) {
+  const cx = width / 2;
+  const cy = height / 2 - 20;
+  const pulse = 0.5 + 0.5 * Math.sin(elapsedTime * 3);
+
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  ctx.font = 'bold 64px "Segoe UI", system-ui, sans-serif';
+  ctx.shadowColor = '#00f5ff';
+  ctx.shadowBlur = 16 + pulse * 14;
+  ctx.fillStyle = '#e8fbff';
+  ctx.fillText('TARGET PULSE', cx, cy - 16);
+
+  ctx.shadowColor = '#ff2bd6';
+  ctx.shadowBlur = 12;
+  ctx.font = '600 17px "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = '#ff6be6';
+  ctx.fillText('G0107  •  TIMING & PRECISION ARCADE', cx, cy + 36);
+
+  // Interactive Menu buttons
+  const buttons = getMenuButtons(width, height);
+  for (const btn of buttons) {
+    const hovered = pointInAABB(mouseX, mouseY, btn);
+    ctx.save();
+    ctx.fillStyle = hovered ? `${btn.color}33` : 'rgba(8, 14, 32, 0.9)';
+    ctx.strokeStyle = btn.color;
+    ctx.lineWidth = hovered ? 2.4 : 1.8;
+    ctx.shadowColor = btn.color;
+    ctx.shadowBlur = hovered ? 16 : 8;
+    ctx.beginPath();
+    ctx.roundRect(btn.x, btn.y, btn.w, btn.h, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.shadowBlur = 0;
+    ctx.font = 'bold 14px "Segoe UI", system-ui, sans-serif';
+    ctx.fillStyle = hovered ? '#ffffff' : btn.color;
+    ctx.fillText(btn.label, btn.x + btn.w / 2, btn.y + btn.h / 2);
+    ctx.restore();
+  }
+
+  ctx.shadowBlur = 0;
+  ctx.font = '500 12px "Consolas", "Courier New", monospace';
+  ctx.fillStyle = 'rgba(180, 225, 255, 0.65)';
+  ctx.fillText(
+    '[SPACE/ENTER] Play   •   [I] Instructions   •   [P] Pause   •   [R] Restart   •   [F] FPS   •   [H] Hitboxes',
+    cx,
+    height - 32
+  );
+
+  ctx.restore();
+}
+
+/**
+ * Returns clickable button definitions for the Instructions screen.
+ * @param {number} width
+ * @param {number} height
+ * @returns {Array<{ id: 'play'|'menu', label: string, color: string, x: number, y: number, w: number, h: number, left: number, right: number, top: number, bottom: number }>}
+ */
+export function getInstructionsButtons(width, height) {
+  const w = 176;
+  const h = 38;
+  const gap = 16;
+  const startX = width / 2 - (w * 2 + gap) / 2;
+  const y = height - 74;
+
+  return [
+    {
+      id: 'play',
+      label: 'START LEVEL 1',
+      color: '#00ff9d',
+      x: startX,
+      y,
+      w,
+      h,
+      left: startX,
+      right: startX + w,
+      top: y,
+      bottom: y + h,
+    },
+    {
+      id: 'menu',
+      label: 'BACK TO MENU',
+      color: '#00f5ff',
+      x: startX + w + gap,
+      y,
+      w,
+      h,
+      left: startX + w + gap,
+      right: startX + w * 2 + gap,
+      top: y,
+      bottom: y + h,
+    },
+  ];
+}
+
+/**
+ * Draws the Instructions screen explaining mechanics, switches, decoys, and controls.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} width
+ * @param {number} height
+ * @param {number} mouseX
+ * @param {number} mouseY
+ */
+export function drawInstructionsScreen(ctx, width, height, mouseX, mouseY) {
+  const panelW = 660;
+  const panelH = 386;
+  const panelX = (width - panelW) / 2;
+  const panelY = 44;
+
+  ctx.save();
+  ctx.fillStyle = 'rgba(6, 11, 26, 0.92)';
+  ctx.strokeStyle = '#00f5ff';
+  ctx.lineWidth = 2;
+  ctx.shadowColor = '#00f5ff';
+  ctx.shadowBlur = 16;
+  ctx.beginPath();
+  ctx.roundRect(panelX, panelY, panelW, panelH, 10);
+  ctx.fill();
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 24px "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = '#00f5ff';
+  ctx.fillText('HOW TO PLAY — TARGET PULSE', width / 2, panelY + 34);
+
+  const lines = [
+    ['AIM & FIRE', 'Move with Mouse (or Arrow Keys). Left-Click (or SPACE) to fire.', '#e8fbff'],
+    ['PULSE TIMING', 'Fire ONLY when the pulsing ring glows GREEN inside the target zone.', '#00ff9d'],
+    ['SCORING & COMBO', 'PERFECT > GOOD points. Consecutive hits build up to a 5x multiplier!', '#00f5ff'],
+    ['LEVEL 2 SWITCHES', 'Shoot tactical switches (SLOW, FREEZE, REV) to tame fast targets.', '#a855f7'],
+    ['DECOYS & BONUS', 'Avoid red X DECOY targets (-150 pts & miss). Hit gold BONUS targets!', '#ffaa00'],
+    ['STRICT CAPS', 'Clear the target goal before the timer, ammo, or miss limit runs out.', '#ff6be6'],
+    ['SHORTCUTS', '[P] Pause   •   [R] Restart Level   •   [F] FPS   •   [H] Hitboxes', '#94a3b8'],
+  ];
+
+  let rowY = panelY + 80;
+  for (const [heading, desc, color] of lines) {
+    ctx.textAlign = 'left';
+    ctx.font = 'bold 12px "Consolas", "Courier New", monospace';
+    ctx.fillStyle = color;
+    ctx.fillText(heading, panelX + 32, rowY);
+
+    ctx.font = '500 13px "Segoe UI", system-ui, sans-serif';
+    ctx.fillStyle = '#e2f1ff';
+    ctx.fillText(desc, panelX + 178, rowY);
+    rowY += 40;
+  }
+
+  const buttons = getInstructionsButtons(width, height);
+  for (const btn of buttons) {
+    const hovered = pointInAABB(mouseX, mouseY, btn);
+    ctx.save();
+    ctx.fillStyle = hovered ? `${btn.color}33` : 'rgba(8, 14, 32, 0.92)';
+    ctx.strokeStyle = btn.color;
+    ctx.lineWidth = hovered ? 2.4 : 1.8;
+    ctx.shadowColor = btn.color;
+    ctx.shadowBlur = hovered ? 16 : 8;
+    ctx.beginPath();
+    ctx.roundRect(btn.x, btn.y, btn.w, btn.h, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.shadowBlur = 0;
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 13px "Segoe UI", system-ui, sans-serif';
+    ctx.fillStyle = hovered ? '#ffffff' : btn.color;
+    ctx.fillText(btn.label, btn.x + btn.w / 2, btn.y + btn.h / 2);
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
